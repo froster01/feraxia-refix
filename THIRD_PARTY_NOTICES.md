@@ -11,10 +11,10 @@ ReFix itself is licensed under GPL-3.0-or-later (see [LICENSE](LICENSE)). The co
 | miniz 3.1.2 | `src/mods/miniz/` | MIT (text in `miniz.c`) | upstream miniz project |
 | Monocypher | `src/mods/crypto/monocypher*.{c,h}` | BSD-2-Clause or CC0-1.0 (dual licence, choose one) | https://monocypher.org |
 | xxHash XXH64 port | `src/mods/wasm3/m3_xxh64.c` | BSD-2-Clause (per file header) | https://github.com/Cyan4973/xxHash |
-| Microsoft Fluent System Icons (glyphs in ReFix icon font) | `src/overlay/refix_icons_font.h` | MIT, Copyright (c) 2020 Microsoft | https://github.com/microsoft/fluentui-system-icons |
+| Microsoft Fluent System Icons (glyphs in ReFix icon font) | `src/overlay/refix_icons_font.h` | [MIT](notices/fluent-system-icons.LICENSE.txt), Copyright (c) 2020 Microsoft | https://github.com/microsoft/fluentui-system-icons |
 | Microsoft WebView2 SDK 1.0.2903.40 (headers and loader) | `src/webview2/` | Microsoft BSD-style licence (see `src/webview2/LICENSE.txt`) | NuGet Microsoft.Web.WebView2 |
 | CS:GO protobuf definitions | `third_party/protos/csgo/` | No explicit licence; "fair use for interoperability" per file | https://github.com/SteamDatabase/Protobufs (commit 5414eb56e4a033fefbe667f1988af5297864a784) |
-| wasm3 interpreter (headers and sources) | `src/mods/wasm3/` | Not stated in the folder; upstream is MIT | https://github.com/wasm3/wasm3 |
+| wasm3 interpreter (headers and sources) | `src/mods/wasm3/` | [MIT](notices/wasm3.LICENSE.txt) | https://github.com/wasm3/wasm3 |
 | Steamworks SDK headers | `src/include/steam/`, `src/steam_*` helper headers | Valve Steamworks SDK licence (headers) | https://partner.steamgames.com/ |
 | Epic Online Services SDK headers | `src/eossdk/sdk/`, `src/eossdk/gen/` | Epic Games EOS SDK licence | https://dev.epicgames.com/docs/epic-online-services |
 
@@ -26,7 +26,7 @@ ReFix itself is licensed under GPL-3.0-or-later (see [LICENSE](LICENSE)). The co
 
 - **Steamworks SDK and EOS SDK headers** (`src/include/steam/`, `src/eossdk/sdk/`): their licences restrict redistribution and do not grant GPL-compatible terms. Check that shipping these headers in a GPL repository is allowed, or replace them with self-written declarations.
 - **CS:GO protobufs** (`third_party/protos/csgo/`): no explicit licence. Confirm before redistributing under GPL.
-- **wasm3** (`src/mods/wasm3/`): the folder has no licence file. Add the upstream MIT text.
+- **wasm3** (`src/mods/wasm3/`): the upstream MIT notice is included under notices/. File-specific notices still apply.
 - **bin/**: contains redistributed binaries (for example `steam_api64.dll`, EOS DLLs). Not inspected here.
 
 ## Full notices (previous list)
@@ -84,3 +84,9 @@ Copyright (c) 2013-2022 Niels Lohmann <https://nlohmann.me>
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction.
 
 ```
+
+## Feraxia source comparison, 2026-12-20
+
+- [wasm3 MIT license](https://github.com/wasm3/wasm3/blob/28ecb9af6d2040e474a70f7cb7f43666740141fb/LICENSE) matches the included notice. All 42 files in src/mods/wasm3 match the corresponding source/ files at that revision after CRLF normalization. The vendored header reports version 0.9.2. Retain individual notices including the xxHash BSD terms.
+- [Fluent System Icons MIT license](https://github.com/microsoft/fluentui-system-icons/blob/acc9fdaa5aa29883ff9acf9b5c944c18d2eb7331/LICENSE) matches the included notice. The embedded TTF copyright names Microsoft. Using the 50 code points in tools/gen_icon_font.py, FontTools 4.68.0 matched the outlines, contour endpoints, flags and horizontal metrics to the pinned [Regular and Filled fonts and JSON maps](https://github.com/microsoft/fluentui-system-icons/tree/acc9fdaa5aa29883ff9acf9b5c944c18d2eb7331/fonts) for 48 Regular and 2 Filled glyphs. The comparison establishes matching inputs. The original generation date and original commit are unknown.
+- The notice hashes are pinned in tools/review_feraxia_lan.py. Recheck the provenance tests when updating either component. The Microsoft notice covers Fluent System Icons only. Separate upstream trademarks and asset restrictions remain in place.

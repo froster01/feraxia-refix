@@ -39,7 +39,7 @@ Launch with an account-specific absolute directory in REFIX_APPDATA_OVERRIDE bel
 ## Distribution hold
 
 - Retain [GPL license](LICENSE), attribution, modification dates and matching buildable source, including build instructions and dependencies.
-- Review [upstream notices](THIRD_PARTY_NOTICES.md) covering Valve and Epic headers, protobuf sources, wasm3 notices and WebView2 before any redistribution. Verify permission or replace or exclude affected material.
+- Review [upstream notices](THIRD_PARTY_NOTICES.md) covering Valve and Epic headers, protobuf sources and WebView2 before any redistribution. Verify permission or replace or exclude affected material.
 - Exclude BLU assets and third-party packs. Review [asset restrictions](ASSETS_NOTICE.md), [trademarks](TRADEMARKS.md) and [mod policy](MODS_POLICY.md). Main overlay hints use Feraxia Co-op. Additional upstream screens and assets still require review.
 - Do not ship upstream installers, online helpers or mods. Review auxiliary network paths, including Photon, game-specific relays, cloud account UI and legacy UDP. Test traffic on every adapter before game admission.
 - Validate licensed games separately for overlay, controllers, save protection, achievements, crossplay and game-specific permission. DLL compilation does not satisfy these checks.
@@ -84,3 +84,5 @@ The 2026-12-20 audited builds produced the following results.
 | x86 | 158 | 567 | a7af06b3b13b23f089716c72fd846e48cffe7f9e2b296580bae400a33f121f25 |
 
 Both targets include 244 Steamworks headers. The archive omits those headers, all loader binaries, mods and prebuilt assets. It cannot be used as complete corresponding source. Neither target used EOS SDK headers, vendored protobuf inputs or Steam Link implementation units. Both consumed the Steam Link header, BLU and cloud account source, WebView2 headers, wasm3 and mod host source. Feraxia builds ignore local BLU and cloud key overrides. The compiled service modules and game-specific transports still require isolation review. The main Steamworks declarations and generated adapters must be replaced or cleared for redistribution before completing the source package.
+
+The private review package includes verified MIT notices for wasm3 and Microsoft Fluent System Icons. See [source comparison](THIRD_PARTY_NOTICES.md#feraxia-source-comparison-2026-12-20). Both libraries retain their file-specific notices. This notice update leaves the audited binaries unchanged.

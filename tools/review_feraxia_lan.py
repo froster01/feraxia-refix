@@ -20,7 +20,12 @@ TARGETS = {
         "steam_api_x86.def",
     ),
 }
+NOTICE_PINS = {
+    "notices/wasm3.LICENSE.txt": "c67aa5c0d77ea831c9a9a025fcbdb69d8241da5d7c673243ae34b1a660afcda2",
+    "notices/fluent-system-icons.LICENSE.txt": "69bc45dc42b9acb96a69823adbc6ae538374e3c0bde169b855b32c48eaaef52f",
+}
 NOTICES = {
+    *NOTICE_PINS,
     "LICENSE",
     "THIRD_PARTY_NOTICES",
     "THIRD_PARTY_NOTICES.md",
@@ -34,6 +39,7 @@ NOTICES = {
 RECIPES = {
     "tools/build_feraxia_lan.py",
     "tools/review_feraxia_lan.py",
+    "tools/gen_icon_font.py",
     "FERAXIA.md",
     "build.bat",
     "build_x86_lan.bat",
@@ -44,7 +50,6 @@ RECIPES = {
 # These unresolved reviews apply to this fork even if a build happens to omit a header.
 HOLDS = [
     "Confirm rights to Steamworks declarations and generated interfaces.",
-    "Resolve missing wasm3 license text and verify the icon font attribution.",
     "Review WebView2 loader provenance, static linkage and corresponding source.",
     "Review BLU UI, cloud integrations, mod host and auxiliary network transports.",
     "Validate licensed game, anti-cheat, save and room isolation behavior.",
@@ -133,6 +138,9 @@ def archive(files, metadata):
     missing = (NOTICES | RECIPES) - files.keys()
     if missing:
         raise ValueError(f"Missing notices or recipes: {sorted(missing)}")
+    for name, checksum in NOTICE_PINS.items():
+        if digest(files[name]) != checksum:
+            raise ValueError(f"Changed license text: {name}")
     entries = {}
     omitted = {}
     for name, data in files.items():
