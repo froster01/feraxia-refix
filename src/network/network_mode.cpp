@@ -1,4 +1,8 @@
 #include "network_mode.h"
+
+#if defined(FERAXIA_COOP) && (!REFIX_LAN_EDITION || !defined(REFIX_STEAM_LINK) || REFIX_STEAM_LINK)
+#error Feraxia requires the pure LAN edition without Steam Link
+#endif
 #include <windows.h>
 #include "../refix_wine.h"
 #include <algorithm>
@@ -19,7 +23,11 @@ static ReFixNetworkMode ClampMode(ReFixNetworkMode mode) { return mode; }
 std::atomic<ReFixNetworkMode> NetworkModeManager::s_mode{ ReFixNetworkMode::Online };
 #endif
 
+#ifdef FERAXIA_COOP
+std::atomic<bool> NetworkModeManager::s_lanInternet{ false };
+#else
 std::atomic<bool> NetworkModeManager::s_lanInternet{ true };
+#endif
 
 bool NetworkModeManager::IsSteamClientRunning() {
     bool running = false;
@@ -67,8 +75,10 @@ void NetworkModeManager::LoadMode(const std::string& iniPath) {
     GetPrivateProfileStringA("Online", "Mode", "", lanBuf, sizeof(lanBuf), iniPath.c_str());
     offline = offline || (_stricmp(lanBuf, "offline") == 0);
     s_mode = offline ? ReFixNetworkMode::Offline : ReFixNetworkMode::Lan;
+#ifndef FERAXIA_COOP
     GetPrivateProfileStringA("Network", "InternetAccess", "allow", lanBuf, sizeof(lanBuf), iniPath.c_str());
     s_lanInternet = _stricmp(lanBuf, "block") != 0;
+#endif
     return;
 #endif
     char buf[64] = {0};
