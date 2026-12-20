@@ -13,3 +13,19 @@ network_mode.exe
 ```
 
 This checks mode selection only. The provider, transport, lobby discovery and game builds still need independent validation.
+
+## Feraxia build
+
+Fetch the original tag once so the build can verify the upstream WebView2 libraries.
+Run each architecture from its VS Developer prompt in the repository root.
+
+```bat
+git fetch https://github.com/Coronitaa/ReFix.git refs/tags/v2.7.6
+python tools/build_feraxia_lan.py
+cl /nologo /EHsc /std:c++17 tests\feraxia_targets.cpp ws2_32.lib /Fobuild\targets.obj /Febuild\targets.exe
+build\targets.exe
+```
+
+The test build reads FERAXIA_COOP_PEERS as a file path. The desktop broker refreshes the file with one authorized IPv4 address per line. A stale, missing or malformed list suppresses LAN discovery. Network authorization remains the controller's responsibility.
+
+Both builds passed the helper exclusion check. Linker warnings from upstream include duplicate exports on x64 and an unused delay-load directive on x86. Rebuilt DLL hashes can differ because the linker embeds build metadata.

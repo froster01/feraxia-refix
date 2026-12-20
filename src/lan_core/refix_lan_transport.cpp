@@ -4,6 +4,9 @@
 #include "../steam_link/steam_link.h"
 #endif
 #include <iostream>
+#ifdef FERAXIA_COOP
+#include "feraxia_targets.h"
+#endif
 #include <algorithm>
 #include <vector>
 #include <unordered_set>
@@ -1704,6 +1707,20 @@ bool LanTransport::BroadcastDiscoveryPacket(MsgType type, const void* data, size
         std::memcpy(buffer.data() + sizeof(WireHeader), data, len);
     }
 
+#ifdef FERAXIA_COOP
+    const auto targets = feraxia::ReadTargets();
+    std::lock_guard<std::mutex> outLock(m_outputMutex);
+    if (!m_running.load() || m_dataSocket == INVALID_SOCKET) return false;
+    for (uint32_t ip : targets) {
+        if (ip == m_localDataEndpoint.ipv4) continue;
+        sockaddr_in target{};
+        target.sin_family = AF_INET;
+        target.sin_addr.s_addr = htonl(ip);
+        target.sin_port = htons(targetPort ? targetPort : m_discoveryPort);
+        WireSend(reinterpret_cast<const char*>(buffer.data()), static_cast<int>(buffer.size()),
+                 reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+    }
+#else
     const std::vector<LanEndpoint> knownPeers = GetKnownPeerEndpoints();
     std::vector<refix_vpn::EligibleInterface> eligibleCopy;
     std::vector<uint32_t> vpnDirectPeers;
@@ -1875,6 +1892,7 @@ bool LanTransport::BroadcastDiscoveryPacket(MsgType type, const void* data, size
         }
     }
 
+#endif
     return true;
 }
 
