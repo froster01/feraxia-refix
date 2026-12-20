@@ -814,6 +814,13 @@ bool LanTransport::RewriteAdvertisedEndpoint(uint8_t* wire, size_t len, uint32_t
 }
 
 int LanTransport::WireSend(const char* buf, int len, const sockaddr* to, int tolen) {
+#ifdef FERAXIA_COOP
+    if (!to || tolen < static_cast<int>(sizeof(sockaddr_in)) || to->sa_family != AF_INET ||
+        !feraxia::AllowsPeer(ntohl(reinterpret_cast<const sockaddr_in*>(to)->sin_addr.s_addr))) {
+        WSASetLastError(WSAEACCES);
+        return SOCKET_ERROR;
+    }
+#endif
 #if REFIX_STEAM_LINK
     const auto* sin = reinterpret_cast<const sockaddr_in*>(to);
     if (to->sa_family == AF_INET && steamlink::IsVirtual(ntohl(sin->sin_addr.s_addr))) {
@@ -854,6 +861,9 @@ void LanTransport::DrainTunnelQueue() {
 }
 
 void LanTransport::ProcessInboundWirePacket(const uint8_t* buf, size_t len, const LanEndpoint& fromEp) {
+#ifdef FERAXIA_COOP
+    if (!feraxia::AllowsPeer(fromEp.ipv4)) return;
+#endif
     if (LanTraceEnabled() && len >= sizeof(WireHeader)) {
         const auto* th = reinterpret_cast<const WireHeader*>(buf);
         LanTrace("rx %u.%u.%u.%u:%u type=%u len=%zu magicOk=%d verOk=%d self=%d port=%u", (fromEp.ipv4>>24)&255,(fromEp.ipv4>>16)&255,(fromEp.ipv4>>8)&255,fromEp.ipv4&255, fromEp.port, (unsigned)th->msgType, len, th->magic==REFIX_WIRE_MAGIC, th->version==REFIX_WIRE_VERSION, GetLocalPeerId().IsValid() && th->GetSenderPeerId()==GetLocalPeerId(), m_discoveryPort);

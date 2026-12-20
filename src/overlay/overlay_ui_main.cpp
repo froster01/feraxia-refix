@@ -453,8 +453,8 @@ void App::DrawPlayers(ImVec2 pos, ImVec2 size, bool pickerStyle) {
         const char* head = isEmpty ? i18n::T("Nobody else on the LAN yet", "Nadie más en la LAN por ahora")
                                    : i18n::T("No player matches", "Ningún jugador coincide");
         const char* body = isEmpty
-                               ? i18n::T("Players show up here as soon as they open a game with ReFix LAN on this network.",
-                                         "Los jugadores aparecen aquí en cuanto abren un juego con ReFix LAN en esta red.")
+                               ? i18n::T("Players appear when they open a game with Feraxia Co-op in your room.",
+                                         "Los jugadores aparecen aquí al abrir un juego con Feraxia Co-op en tu sala.")
                                : i18n::T("Try another name or clear the search.", "Prueba con otro nombre o borra la búsqueda.");
         ImGui::PushFont(ui::F().title);
         const float gw = ImGui::CalcTextSize(ui::icon::Lan).x;
@@ -710,7 +710,7 @@ void App::DrawToasts(ImVec2 viewport, bool ownWindow) {
             else if (scInfo.vk == VK_HOME) keyName = "Home";
             else if (scInfo.vk == VK_INSERT) keyName = "Ins";
             x += ui::KeycapAt(dl, ImVec2(x, rowY), keyName, a) + ui::S(6);
-            words(x, i18n::T("to open ReFix", "para abrir ReFix"));
+            words(x, i18n::T("to open Feraxia Co-op", "para abrir Feraxia Co-op"));
         } else if (invite) {
             const net::RemotePlayer* from = FindPlayer(t.invite.from);
             ui::AvatarRef av;

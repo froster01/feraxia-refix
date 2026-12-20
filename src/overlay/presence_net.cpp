@@ -17,6 +17,9 @@
 #include "../steam_p2p_hook.h"
 #include "../lan_core/refix_lan_core.h"
 #include "../lan_core/refix_vpn_discovery.h"
+#ifdef FERAXIA_COOP
+#include "../lan_core/feraxia_targets.h"
+#endif
 #include <unordered_set>
 
 #if REFIX_STEAM_LINK
@@ -122,6 +125,9 @@ static uint32_t InitInviteId() {
 uint32_t g_nextInviteId = InitInviteId();
 
 void SendTo(SOCKET s, uint32_t ip, uint16_t port, const std::vector<uint8_t>& data) {
+#ifdef FERAXIA_COOP
+    if (!feraxia::AllowsPeer(ip)) return;
+#endif
     sockaddr_in to{};
     to.sin_family = AF_INET;
     to.sin_addr.s_addr = htonl(ip);
@@ -136,6 +142,7 @@ void SendTo(SOCKET s, uint32_t ip, uint16_t port, const std::vector<uint8_t>& da
 }
 
 void RefreshBroadcasts() {
+#ifndef FERAXIA_COOP
     std::vector<std::string> iniPaths;
     HMODULE hm = nullptr;
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -254,6 +261,7 @@ void RefreshBroadcasts() {
     g_broadcasts = std::move(out);
     g_vpnDirectPeers = std::move(directPeers);
     g_vpnProbes = std::move(newProbes);
+#endif
 }
 
 std::vector<uint8_t> BuildPresence() {
@@ -450,6 +458,9 @@ void OnInviteAck(Reader& r) {
 }
 
 void Handle(const uint8_t* buf, size_t n, uint32_t ip) {
+#ifdef FERAXIA_COOP
+    if (!feraxia::AllowsPeer(ip)) return;
+#endif
     if (n < 6) return;
     Reader r(buf, n);
     if (r.U32() != kMagic || r.U8() != kVersion) return;
@@ -506,6 +517,10 @@ void Housekeeping(ULONGLONG now, ULONGLONG& lastAnnounce, ULONGLONG& lastAdapter
         std::lock_guard<std::mutex> lock(g_mu);
         if (g_local.steamId != 0 && (g_localDirty || now - lastAnnounce >= kAnnounceMs)) {
             presence = BuildPresence();
+#ifdef FERAXIA_COOP
+            const auto peers = feraxia::ReadTargets();
+            unicastTargets.assign(peers.begin(), peers.end());
+#else
             targets = g_broadcasts;
             unicastTargets = g_vpnDirectPeers;
             for (const auto& kv : g_players) {
@@ -524,6 +539,7 @@ void Housekeeping(ULONGLONG now, ULONGLONG& lastAnnounce, ULONGLONG& lastAdapter
                     probe.networkHostOrder, probe.prefixLen, probe.localIpHostOrder, probe.cursor, 64, &nextCur);
                 probe.cursor = nextCur;
             }
+#endif
             g_localDirty = false;
             lastAnnounce = now;
         }

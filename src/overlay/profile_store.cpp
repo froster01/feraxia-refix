@@ -49,7 +49,11 @@ std::wstring GuestRoot() {
     return std::wstring(tmp) + L"ReFix";
 }
 
+#ifdef FERAXIA_COOP
+constexpr wchar_t kRootName[] = L"\\Feraxia Co-op";
+#else
 constexpr wchar_t kRootName[] = L"\\ReFix";
+#endif
 constexpr wchar_t kOldRootName[] = L"\\ReFix LAN";
 
 
@@ -283,7 +287,8 @@ void MigrateOldRoot(const std::wstring& roaming) {
 
 std::wstring RootDir() {
     wchar_t overrideBuf[MAX_PATH] = {};
-    if (GetEnvironmentVariableW(L"REFIX_APPDATA_OVERRIDE", overrideBuf, MAX_PATH) > 0 && overrideBuf[0]) {
+    const DWORD length = GetEnvironmentVariableW(L"REFIX_APPDATA_OVERRIDE", overrideBuf, MAX_PATH);
+    if (length > 0 && length < MAX_PATH && overrideBuf[0]) {
         return std::wstring(overrideBuf) + kRootName;
     }
     static std::once_flag once;
@@ -296,7 +301,9 @@ std::wstring RootDir() {
         GetEnvironmentVariableW(L"APPDATA", buf, MAX_PATH);
         root = buf;
     }
+#ifndef FERAXIA_COOP
     std::call_once(once, [&] { MigrateOldRoot(root); });
+#endif
     return root + kRootName;
 }
 

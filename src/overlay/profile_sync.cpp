@@ -386,6 +386,9 @@ void MarkSyncedAfterApply(const Profile& p, const uint8_t remoteHash[32], const 
 }
 
 std::unique_ptr<ISyncTarget> TargetFor(const std::wstring& where) {
+#ifdef FERAXIA_COOP
+    return nullptr;
+#endif
     cloud::Provider p;
     return cloud::FromChoice(where, p) ? cloud::MakeTarget(p) : MakeFolderTarget(where);
 }
@@ -880,7 +883,7 @@ void PopulateConflict(const Profile& p, const std::vector<Entry>& localEntries, 
 void Pull(const Profile& p) {
     ScopedActivity act(Activity::Downloading);
     auto target = Target();
-    if (!target->Ready()) { SetState(State::Unavailable, "Destination not available"); return; }
+    if (!target || !target->Ready()) { SetState(State::Unavailable, "Destination not available"); return; }
     std::vector<uint8_t> pkg;
     const std::vector<Entry> local = Collect(p);
     uint8_t localHash[32];
@@ -1145,6 +1148,9 @@ std::wstring ChosenFolder() {
 }
 
 std::wstring EffectiveFolder() {
+#ifdef FERAXIA_COOP
+    return {};
+#endif
     const std::wstring chosen = ChosenFolder();
     if (chosen == kLocalOnly) return {};
     if (!chosen.empty()) return chosen;

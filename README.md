@@ -1,3 +1,11 @@
+# Feraxia Co-op
+
+This private development fork is based on ReFix v2.7.6. See [Feraxia build and test instructions](FERAXIA.md) before use. Only the two restricted LAN targets are in scope. No game, deployment script or binary is approved for distribution. Use only licensed titles with permission for modifications. Preserve game authorization and anti-cheat requirements.
+
+## Upstream documentation
+
+The following original README describes upstream ReFix. Its release links, online features, launcher integrations and installation instructions do not apply to Feraxia Co-op.
+
 # ReFix
 
 [![Release](https://img.shields.io/badge/version-v2.7.6-blue.svg)](https://github.com/Coronitaa/ReFix/releases/tag/v2.7.6)

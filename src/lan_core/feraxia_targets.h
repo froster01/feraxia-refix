@@ -6,6 +6,7 @@
 #include <array>
 #include <string>
 #include <set>
+#include <mutex>
 
 namespace feraxia {
 inline std::set<uint32_t> ReadTargets() {
@@ -41,5 +42,19 @@ inline std::set<uint32_t> ReadTargets() {
         pos = end + 1;
     }
     return result;
+}
+
+// Keep file I/O off the hot path between broker refresh checks.
+inline bool AllowsPeer(uint32_t ip) {
+    static std::mutex mutex;
+    static std::set<uint32_t> targets;
+    static ULONGLONG nextRead = 0;
+    const std::lock_guard<std::mutex> lock(mutex);
+    const auto now = GetTickCount64();
+    if (now >= nextRead) {
+        targets = ReadTargets();
+        nextRead = now + 250;
+    }
+    return targets.count(ip) != 0;
 }
 }
