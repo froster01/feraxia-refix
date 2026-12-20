@@ -3,6 +3,9 @@
 #endif
 #include "../mods/mod_host.h"
 #include "save_swap.h"
+#ifdef FERAXIA_COOP
+#include "feraxia_paths.h"
+#endif
 #include "overlay_text.h"
 #include "refix_overlay.h"
 #include "../unreal_steam_emu.h"
@@ -1247,6 +1250,12 @@ bool CheckAndRedirect(const wchar_t* originalPath, std::wstring& out) {
             sLen = heapNorm.size();
         }
     }
+
+#ifdef FERAXIA_COOP
+    // The desktop must see profile requests before a save location exists.
+    static const std::wstring desktopBase = GetLocalBase();
+    if (feraxia::IsDesktopPath({sPtr, sLen}, desktopBase)) return false;
+#endif
 
     // 1. Fast path: check already registered rules
     {
