@@ -5,7 +5,7 @@
 
 namespace refix::overlay::blu {
 
-#if __has_include("blu_keys.local.h")
+#if !defined(FERAXIA_COOP) && __has_include("blu_keys.local.h")
 #include "blu_keys.local.h"
 #endif
 

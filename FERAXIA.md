@@ -61,3 +61,26 @@ Local build SHA-256 values after the LAN and presence changes
 | x86 | ac90df6987c7b98256cfdf1ce6d9f206627b4d90df75ba003c68088e76e6eb7c |
 
 No external sync runtime, packet capture, licensed game or overlay acceptance result is claimed.
+
+## Compiler inventory and distribution check
+
+After building both architectures from the same checkout, run these checks in a clean working tree with Python 3.12.
+
+```bat
+python -B tests/test_feraxia_review.py
+python -B tools/review_feraxia_lan.py
+python -B tools/review_feraxia_lan.py --check-distribution
+```
+
+The final command must exit nonzero while the holds above remain unresolved. It checks the archive against the current build and source before reporting the hold. There is no override switch. No CI or production deployment is connected to this command.
+
+The private archive under build_lan_pure/private-source-review.zip uses sorted entries, fixed timestamps, normalized source text and no compression. Identical checkout and build inputs give identical archive bytes. Relinking can change the DLL hash. REVIEW.json lists compiler inputs, assembly and export definitions, DLL and loader digests, omitted header digests and included file digests. This local evidence does not authenticate the compiler, build host or separately produced binaries.
+
+The 2026-12-20 audited builds produced the following results.
+
+| Target | C/C++ units | Repository inputs | SHA-256 |
+| --- | ---: | ---: | --- |
+| x64 | 167 | 584 | 3e41ed251d84181b0ca82ba1fc3f19a10eecefabc8d98413382ad520b6f52baa |
+| x86 | 158 | 567 | a7af06b3b13b23f089716c72fd846e48cffe7f9e2b296580bae400a33f121f25 |
+
+Both targets include 244 Steamworks headers. The archive omits those headers, all loader binaries, mods and prebuilt assets. It cannot be used as complete corresponding source. Neither target used EOS SDK headers, vendored protobuf inputs or Steam Link implementation units. Both consumed the Steam Link header, BLU and cloud account source, WebView2 headers, wasm3 and mod host source. Feraxia builds ignore local BLU and cloud key overrides. The compiled service modules and game-specific transports still require isolation review. The main Steamworks declarations and generated adapters must be replaced or cleared for redistribution before completing the source package.

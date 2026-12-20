@@ -1,7 +1,9 @@
 """Build only the two pure LAN targets in a VS 2022 developer shell."""
 
 import hashlib
+import json
 import os
+import secrets
 import subprocess
 from pathlib import Path
 
@@ -42,6 +44,9 @@ if (
     or "/DREFIX_LAN_EDITION=1" not in compile_line
 ):
     raise SystemExit("Expected pure LAN flags")
+# Each build needs a fresh directory so removed dependencies cannot linger.
+deps = out / ("deps-" + secrets.token_hex(5))
+deps.mkdir()
 script = out / "compile.cmd"
 script.write_text(
     "\n".join(
@@ -51,7 +56,9 @@ script.write_text(
             *definitions,
             assembler,
             "if errorlevel 1 exit /b 1",
-            compile_line.replace("cl /nologo", "cl /MP3 /nologo"),
+            compile_line.replace(
+                "cl /nologo", f"cl /MP3 /nologo /sourceDependencies {deps}"
+            ),
             "exit /b %errorlevel%",
         ]
     ).replace(str(Path(loader)), str(lib)),
@@ -62,4 +69,17 @@ dll = out / ("steam_api64.dll" if x64 else "steam_api.dll")
 data = dll.read_bytes()
 if any(name in data.lower() for name in (b"refix_steamhost", b"refix_steamlink")):
     raise SystemExit("Unexpected online helper dependency")
-print(dll, hashlib.sha256(data).hexdigest())
+digest = hashlib.sha256(data).hexdigest()
+record = {
+    "arch": arch,
+    "dll": digest,
+    "loader": expected[arch],
+    "dependencies": deps.name,
+    "reports": {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in deps.glob("*.json")
+    },
+}
+if not record["reports"]:
+    raise SystemExit("Missing compiler dependency reports")
+(out / "audit.json").write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
+print(dll, digest)

@@ -3,7 +3,7 @@
 // Kept out of git in cloud_keys.local.h (copy cloud_keys.local.h.example); a build without it hides the buttons.
 #pragma once
 
-#if __has_include("cloud_keys.local.h")
+#if !defined(FERAXIA_COOP) && __has_include("cloud_keys.local.h")
 #include "cloud_keys.local.h"
 #endif
 
