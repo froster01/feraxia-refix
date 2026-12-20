@@ -313,6 +313,9 @@ std::string ResolveEosLobbyIdForSteam(uint64_t steamLobby, uint64_t peerSteamId)
 }
 
 bool SteamBackend::Start() {
+#ifdef FERAXIA_COOP
+    return false;
+#endif
     if (m_available) return true;
 
     // The online layer comes up before the title has called SteamAPI_Init, so a

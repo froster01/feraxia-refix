@@ -239,7 +239,13 @@ void WriteOwner(const std::wstring& label, const std::wstring& owner) {
 
 std::wstring StashDir(const std::wstring& owner, const std::wstring& label) {
     if (owner == kPcOwner) return profiles::RootDir() + L"\\Saves\\_pc\\" + label;
+#ifdef FERAXIA_COOP
+    if (label.rfind(L"Unity_Registry_", 0) == 0)
+        return profiles::ProfileDir(owner) + L"\\Registry\\" + label;
+    return profiles::ProgressRoot() + L"\\saves\\Native\\" + label;
+#else
     return profiles::ProfileDir(owner) + L"\\Saves\\" + label;
+#endif
 }
 
 std::wstring ExePath() {
@@ -993,7 +999,7 @@ static std::wstring GetDocumentsBase() {
 
 static bool IsExcludedRoot(const std::wstring& folder) {
     static const wchar_t* const exclusions[] = {
-        // Drivers / Gráficos
+        // Drivers / GrÃ¡ficos
         L"nvidia", L"nvidia corporation", L"amd", L"ati", L"intel",
         // Sistema / Temp
         L"microsoft", L"windows", L"temp", L"packages", L"connecteddevicesplatform",
@@ -1296,7 +1302,7 @@ bool CheckAndRedirect(const wchar_t* originalPath, std::wstring& out) {
             }
 
             std::wstring livePrefix = bf.base + L"\\" + firstPart;
-            std::wstring stashPrefix = profiles::ProfileDir(profileId) + L"\\Saves\\" + bf.label + L"_" + Sanitize(firstPart);
+            std::wstring stashPrefix = StashDir(profileId, std::wstring(bf.label) + L"_" + Sanitize(firstPart));
             EnsureDir(stashPrefix);
 
             SaveRedirectRule rule;
@@ -1367,7 +1373,7 @@ bool CheckAndRedirect(const wchar_t* originalPath, std::wstring& out) {
             }
 
             if (shouldRedirect && !profileId.empty()) {
-                std::wstring stashFile = profiles::ProfileDir(profileId) + L"\\Saves\\Game\\" + std::wstring(rel);
+                std::wstring stashFile = StashDir(profileId, L"Game") + L"\\" + std::wstring(rel);
                 size_t slash = stashFile.rfind(L'\\');
                 if (slash != std::wstring::npos) {
                     EnsureDir(stashFile.substr(0, slash));
@@ -1890,15 +1896,24 @@ void FlushUnityRegistrySnapshotIfDirty() {
     }
 }
 
+std::wstring RegistryRoot(const std::wstring& id) {
+#ifdef FERAXIA_COOP
+    return L"Software\\Feraxia\\Coop\\" + Sanitize(profiles::ProgressRoot());
+#else
+    return L"Software\\ReFix\\Profiles\\" + Sanitize(id);
+#endif
+}
+
 void EnsureUnityRegistryIsolation(const Profile& active) {
     InitUnityRegistryTarget();
     if (!g_regTarget.valid) {
         g_regReady.store(true);
         return;
     }
-    const std::wstring dstCompany = L"Software\\ReFix\\Profiles\\" + Sanitize(active.id) + L"\\Unity\\" + Sanitize(g_regTarget.company);
+    const std::wstring dstCompany = RegistryRoot(active.id) + L"\\Unity\\" + Sanitize(g_regTarget.company);
     const std::wstring dstPrefix = dstCompany + L"\\" + Sanitize(g_regTarget.product);
     const std::wstring snapFile = StashDir(active.id, g_regTarget.regLabel) + L"\\playerprefs.rfxreg";
+#ifndef FERAXIA_COOP
     const std::wstring pcSnap = StashDir(kPcOwner, g_regTarget.regLabel) + L"\\playerprefs.rfxreg";
 
     if (RegKeyHasDataBypass(g_regTarget.liveSubkey) && GetFileAttributesW(pcSnap.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -1942,6 +1957,7 @@ void EnsureUnityRegistryIsolation(const Profile& active) {
         }
     }
 
+#endif
     if (!RegKeyHasDataBypass(dstPrefix)) {
         if (GetFileAttributesW(snapFile.c_str()) != INVALID_FILE_ATTRIBUTES) {
             if (ImportFileToRegSubkey(snapFile, dstPrefix, false)) {
@@ -2534,6 +2550,9 @@ ScopedBypass::~ScopedBypass() {
 }
 
 bool IsIsolateSavesEnabled() {
+#ifdef FERAXIA_COOP
+    return true;
+#endif
     static const bool enabled = []() {
         const std::string ini = FindReFixIniPathForSaves();
         char val[16] = {};
@@ -2586,7 +2605,7 @@ void EnableMultiInstanceRedirection(const std::vector<Location>& locations, cons
 void SyncUnityRegistryAfterPull(const std::wstring& profileId) {
     InitUnityRegistryTarget();
     if (!g_regTarget.valid || profileId.empty()) return;
-    const std::wstring dstPrefix = L"Software\\ReFix\\Profiles\\" + Sanitize(profileId) + L"\\Unity\\" + Sanitize(g_regTarget.company) + L"\\" + Sanitize(g_regTarget.product);
+    const std::wstring dstPrefix = RegistryRoot(profileId) + L"\\Unity\\" + Sanitize(g_regTarget.company) + L"\\" + Sanitize(g_regTarget.product);
     const std::wstring snapFile = StashDir(profileId, g_regTarget.regLabel) + L"\\playerprefs.rfxreg";
     if (GetFileAttributesW(snapFile.c_str()) != INVALID_FILE_ATTRIBUTES) {
         if (ImportFileToRegSubkey(snapFile, dstPrefix, true)) {
@@ -2725,7 +2744,7 @@ static std::wstring ActiveUnityRegPrefix() {
     }
     if (pid.empty()) pid = profiles::LastProfileId();
     if (pid.empty()) pid = kPcOwner;
-    return L"Software\\ReFix\\Profiles\\" + Sanitize(pid) + L"\\Unity\\" + Sanitize(g_regTarget.company) + L"\\" + Sanitize(g_regTarget.product);
+    return RegistryRoot(pid) + L"\\Unity\\" + Sanitize(g_regTarget.company) + L"\\" + Sanitize(g_regTarget.product);
 }
 
 static HKEY OpenUnityPrefKey(REGSAM access, bool create) {

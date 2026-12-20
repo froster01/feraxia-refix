@@ -37,7 +37,7 @@ inline std::set<uint32_t> ReadTargets() {
         in_addr addr{};
         if (inet_pton(AF_INET, text.substr(pos, end - pos).c_str(), &addr) != 1) return {};
         uint32_t ip = ntohl(addr.s_addr);
-        if (ip <= 0x0A4E0001u || ip >= 0x0A4EFFFFu) return {};
+        if ((ip & 0xffc00000u) != 0x64400000u) return {};
         result.insert(ip);
         pos = end + 1;
     }

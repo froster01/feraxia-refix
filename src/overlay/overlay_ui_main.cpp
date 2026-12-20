@@ -4,6 +4,9 @@
 #define NOMINMAX
 #endif
 #include "overlay_app.h"
+#ifdef FERAXIA_COOP
+#include "feraxia_theme.h"
+#endif
 #include "overlay_i18n.h"
 #include "overlay_text.h"
 #include "overlay_settings.h"
@@ -121,6 +124,53 @@ bool CanJoin(const PlayerRow& r, uint64_t localLobby) {
 }
 
 void App::DrawOverlay(ImVec2 viewport) {
+#ifdef FERAXIA_COOP
+    if (!inviteOnly_) {
+        auto saved = ImGui::GetStyle();
+        feraxia::apply_theme(ImGui::GetStyle());
+        auto shell = feraxia::layout(viewport.x, viewport.y, ImGui::GetFontSize());
+        bool show = true;
+        static bool history = false;
+        if (feraxia::begin_shell(shell, "Return to game", show)) {
+            feraxia::begin_navigation(shell);
+            if (active_) {
+                ImGui::TextUnformatted(ToUtf8(active_->name).c_str());
+                ImGui::TextDisabled("%llu", static_cast<unsigned long long>(active_->steamId));
+            }
+            ImGui::Separator();
+            if (feraxia::navigation_button("User", !history)) history = false;
+            if (feraxia::navigation_button("History", history)) history = true;
+            feraxia::begin_content(shell);
+            if (history) {
+                ImGui::TextUnformatted("Achievements and progress");
+                for (const auto& entry : achievements_) {
+                    if (!entry.ActivityTime()) continue;
+                    ImGui::Separator();
+                    ImGui::TextWrapped("%s", entry.def.name[0].empty() ? entry.def.api.c_str() : entry.def.name[0].c_str());
+                    if (entry.unlocked) ImGui::TextDisabled("Unlocked");
+                    else ImGui::TextDisabled("%u / %u", entry.progress, entry.progressMax);
+                }
+            } else {
+                ImGui::TextUnformatted("Private room");
+                for (const auto& row : rows_) {
+                    if (!row.sameGame) continue;
+                    ImGui::PushID(&row);
+                    ImGui::Separator();
+                    ImGui::TextUnformatted(row.p.name.c_str());
+                    if (CanJoin(row, localLobby_) && ImGui::Button("Join")) Join(row.p);
+                    if (localLobby_ && ImGui::Button("Invite")) Invite(row.p);
+                    ImGui::PopID();
+                }
+            }
+            feraxia::end_content(shell);
+        }
+        ImGui::End();
+        ImGui::GetStyle() = saved;
+        if (!show || ImGui::IsKeyPressed(ImGuiKey_Escape)) CloseOverlay();
+        DrawToasts(viewport, false);
+        return;
+    }
+#endif
     const float rawT = std::clamp(overlayAnim_, 0.0f, 1.0f);
     const float eased = 1.0f - (1.0f - rawT) * (1.0f - rawT) * (1.0f - rawT);
     const bool closingFade = !overlayOpen_;

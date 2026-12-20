@@ -1,4 +1,7 @@
 #include "refix_transport.h"
+#ifdef FERAXIA_COOP
+#include "../../lan_core/feraxia_targets.h"
+#endif
 #include "../core/refix_config.h"
 #include "../core/refix_log.h"
 #include "../../lan_core/refix_lan_firewall.h"
@@ -430,6 +433,9 @@ void Transport::RefreshDiscoveryStateLocked() {
 bool Transport::SendTo(const Endpoint& to, const void* data, size_t len) {
     if (!m_running || !to.Valid()) return false;
     uint32_t ipHost = ntohl(to.Ipv4);
+#ifdef FERAXIA_COOP
+    if (!feraxia::AllowsPeer(ipHost)) return false;
+#endif
     if (!refix::lan::LanFirewall::Get().IsAllowedIpv4(ipHost)) {
         refix::lan::LanFirewall::Get().RecordBlockedEgress();
         return false;
@@ -451,6 +457,13 @@ bool Transport::SendTo(const Endpoint& to, const void* data, size_t len) {
 }
 
 bool Transport::SendToGroup(const void* data, size_t len) {
+#ifdef FERAXIA_COOP
+    bool delivered = false;
+    for (auto ip : feraxia::ReadTargets())
+        for (uint16_t port = kEosDiscoveryPortBase; port <= kEosDiscoveryPortLast; ++port)
+            delivered |= SendTo(Endpoint{htonl(ip), port}, data, len);
+    return delivered;
+#endif
     if (!m_running) return false;
 
     std::vector<refix_vpn::EligibleInterface> ifacesCopy;
@@ -595,6 +608,9 @@ void Transport::ReceiveLoop() {
             int fromLen = sizeof(from);
             int n = recvfrom(sock, (char*)buf.data(), (int)buf.size(), 0, (sockaddr*)&from, &fromLen);
             if (n <= 0) continue;
+#ifdef FERAXIA_COOP
+            if (!feraxia::AllowsPeer(ntohl(from.sin_addr.s_addr))) continue;
+#endif
             Endpoint ep;
             ep.Ipv4 = from.sin_addr.s_addr;
             ep.Port = ntohs(from.sin_port);

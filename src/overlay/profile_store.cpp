@@ -310,11 +310,26 @@ std::wstring RootDir() {
 std::wstring ProfileDir(const std::wstring& id) { return RootDir() + L"\\Profiles\\" + id; }
 std::wstring AvatarPath(const std::wstring& id) { return ProfileDir(id) + L"\\avatar.png"; }
 std::wstring DataRoot(const std::wstring& id) { return ProfileDir(id) + L"\\Data"; }
+#ifdef FERAXIA_COOP
+std::wstring ProgressRoot() {
+    wchar_t dir[MAX_PATH]{};
+    GetEnvironmentVariableW(L"REFIX_APPDATA_OVERRIDE", dir, MAX_PATH);
+    return std::wstring(dir) + L"\\progress";
+}
+#endif
 std::wstring CloudRoot(const std::wstring& id, uint32_t appId) {
+#ifdef FERAXIA_COOP
+    return ProgressRoot() + L"\\saves\\Cloud";
+#else
     return ProfileDir(id) + L"\\Cloud\\" + std::to_wstring(appId);
+#endif
 }
 std::wstring StatsRoot(const std::wstring& id, uint32_t appId) {
+#ifdef FERAXIA_COOP
+    return ProgressRoot() + L"\\stats";
+#else
     return ProfileDir(id) + L"\\Stats\\" + std::to_wstring(appId);
+#endif
 }
 std::wstring InventoryRoot(const std::wstring& id, uint32_t appId) {
     return ProfileDir(id) + L"\\Inventory\\" + std::to_wstring(appId);

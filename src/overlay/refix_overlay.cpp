@@ -10,6 +10,9 @@
 #include "overlay_text.h"
 #include "../refix_wine.h"
 #include "profile_store.h"
+#ifdef FERAXIA_COOP
+#include "feraxia_profile.h"
+#endif
 #include "save_swap.h"
 #include "steam_overlay_block.h"
 #include "nvidia_reflex_block.h"
@@ -282,6 +285,29 @@ void WaitForRestartParent() {
 }
 
 bool ResolveIdentity(uint32_t appId, const std::string& iniPath, Identity& out) {
+#ifdef FERAXIA_COOP
+    Profile managed;
+    SetEnvironmentVariableW(L"FERAXIA_COOP_PEERS", nullptr);
+    while (!feraxia::Resolve(appId, managed)) {
+        if (MessageBoxW(nullptr, L"Open Feraxia, sign in and check your Co-op identity. Close any other copy of this game. Cancel starts a temporary session without sync.",
+                        L"Feraxia Co-op", MB_RETRYCANCEL | MB_ICONWARNING) == IDRETRY) continue;
+        wchar_t temp[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, temp);
+        const auto isolated = std::wstring(temp) + L"Feraxia-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+        SetEnvironmentVariableW(L"REFIX_APPDATA_OVERRIDE", isolated.c_str());
+        SetEnvironmentVariableW(L"REFIX_DISABLE_LEGACY_FALLBACKS", L"1");
+        managed.id = L"fea00001";
+        managed.name = L"Guest";
+        managed.steamId = 76561197960265728ULL + GetCurrentProcessId();
+        break;
+    }
+    LoadConfig(iniPath);
+    g_cfg.isolateSaves = true;
+    g_cfg.firstRunDialog = false;
+    const auto game = profiles::GameKey();
+    auto all = profiles::LoadAll();
+    std::optional<Profile> chosen = managed;
+#else
     CaptureLaunchEnvironment();
     LoadConfig(iniPath);
     if (!Allowed()) {
@@ -421,6 +447,7 @@ bool ResolveIdentity(uint32_t appId, const std::string& iniPath, Identity& out) 
 #endif
         return false;
     }
+#endif
     Profile p = *chosen;
     if (p.guest) {
         p.id = L"Guest_Slot" + std::to_wstring(UnrealSteamEmu::GetInstanceSlot());
@@ -432,7 +459,9 @@ bool ResolveIdentity(uint32_t appId, const std::string& iniPath, Identity& out) 
         profiles::AddGame(p, game, profiles::DefaultGameName(), false);
         profiles::Save(p);
         profiles::SetLastProfileId(p.id, game);
-        sync::Begin(p);   // a newer package from another PC lands before the save folders switch
+#ifndef FERAXIA_COOP
+        sync::Begin(p);
+#endif
         if (g_cfg.isolateSaves) saves::SwitchTo(p, profiles::ForGame(all, game));
         saves::SignalProfileGate();
     }
@@ -472,7 +501,9 @@ void Shutdown() {
     refix::overlay::settings::ReleaseBridgeOwnership();
     refix::steamlink::Disable();
 #endif
+#ifndef FERAXIA_COOP
     sync::Shutdown();
+#endif
 }
 
 std::wstring CloudFolder(uint32_t appId) {

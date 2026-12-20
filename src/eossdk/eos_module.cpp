@@ -224,6 +224,9 @@ void InitialiseModule() {
         }
     }
 
+#ifdef FERAXIA_COOP
+    usePassthrough = false;
+#endif
     Registrar reg;
 
     if (usePassthrough) {

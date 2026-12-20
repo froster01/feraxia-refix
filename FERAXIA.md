@@ -86,3 +86,25 @@ The 2026-12-20 audited builds produced the following results.
 Both targets include 244 Steamworks headers. The archive omits those headers, all loader binaries, mods and prebuilt assets. It cannot be used as complete corresponding source. Neither target used EOS SDK headers, vendored protobuf inputs or Steam Link implementation units. Both consumed the Steam Link header, BLU and cloud account source, WebView2 headers, wasm3 and mod host source. Feraxia builds ignore local BLU and cloud key overrides. The compiled service modules and game-specific transports still require isolation review. The main Steamworks declarations and generated adapters must be replaced or cleared for redistribution before completing the source package.
 
 The private review package includes verified MIT notices for wasm3 and Microsoft Fluent System Icons. See [source comparison](THIRD_PARTY_NOTICES.md#feraxia-source-comparison-2026-12-20). Both libraries retain their file-specific notices. This notice update leaves the audited binaries unchanged.
+
+## Private Co-op V2 validation
+
+The Feraxia builds now request an account and SteamID64 from the running desktop.
+Start Feraxia before Steam launches the game. The broker responds through Local AppData.
+The provider holds playing.lock until process exit. Cancel at the connection prompt uses
+temporary local progress without the configured account or peer list.
+
+The shell headers are adapted from froster01/feraxia-gbe revision 009309f6bd46 on 2026-12-20.
+The LAN builds use the Headscale address range and the desktop's expiring list.
+Build the matching x64 EOS v3 target with python tools/build_feraxia_eos.py from a VS x64 prompt.
+The older audit above predates these changes. Do not distribute the new outputs.
+
+Run python tools/feraxia_migration.py APPID GAME_DIRECTORY for read-only inspection.
+The verified_games.json map starts empty. After two-PC validation, each approved AppID
+needs twoPcVerified set to true and a replacement map keyed by relative DLL path.
+Installed Steam API and EOS DLL versions can vary. The replacement hashes must match local
+test builds. Migration records the current files' hashes when making the recovery backup.
+Only on a validated, stopped test installation, --backup-and-migrate BACKUP_DIRECTORY
+creates a new external backup and recovery.json before replacing any provider file.
+Use --restore BACKUP_DIRECTORY on the same installation before returning to legacy controls.
+The migration retains legacy records and refuses to restore over changed files.

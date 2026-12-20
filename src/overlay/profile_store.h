@@ -52,6 +52,9 @@ std::wstring RootDir();                          // %APPDATA%\ReFix (moved from 
 std::wstring ProfileDir(const std::wstring& id);
 std::wstring AvatarPath(const std::wstring& id);
 std::wstring DataRoot(const std::wstring& id);   // redirected user folders (isolated saves)
+#ifdef FERAXIA_COOP
+std::wstring ProgressRoot();
+#endif
 std::wstring CloudRoot(const std::wstring& id, uint32_t appId); // emulated Steam Cloud files
 std::wstring StatsRoot(const std::wstring& id, uint32_t appId); // emulated Steam UserStats / achievements
 std::wstring InventoryRoot(const std::wstring& id, uint32_t appId); // emulated Steam Inventory

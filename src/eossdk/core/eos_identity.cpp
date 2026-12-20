@@ -108,6 +108,17 @@ UserRecord Identity::BuildUser(const std::string& externalId, EOS_EExternalAccou
 
 const UserRecord& Identity::ResolveLocalUser(int32_t credentialType, const char* token) {
     std::lock_guard<std::mutex> lock(m_mutex);
+#ifdef FERAXIA_COOP
+    char id[32]{}, name[256]{};
+    wchar_t wide[128]{};
+    if (GetEnvironmentVariableA("FERAXIA_PLAYER_ID", id, sizeof(id)) == 17 &&
+        GetEnvironmentVariableW(L"FERAXIA_PLAYER_NAME", wide, 128) < 128 &&
+        WideCharToMultiByte(CP_UTF8, 0, wide, -1, name, sizeof(name), nullptr, nullptr)) {
+        m_local = BuildUser(id, EAT::EOS_EAT_STEAM, name);
+        m_resolved = true;
+    }
+    return m_local;
+#endif
     if (m_resolved && credentialType < 0) return m_local;
 
     auto& cfg = Config::Get();

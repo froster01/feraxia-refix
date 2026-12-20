@@ -62,11 +62,23 @@ std::string              g_rootCache;
 const std::string& StorageRoot() {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_rootCache.empty()) {
+#ifdef FERAXIA_COOP
+        char path[MAX_PATH]{};
+        DWORD size = GetEnvironmentVariableA("REFIX_APPDATA_OVERRIDE", path, MAX_PATH);
+        static const std::string unavailable = "?:\\";
+        if (!size || size >= MAX_PATH) return unavailable;
+        std::string base(path);
+        for (const char* part : {"\\progress", "\\saves", "\\EOS"}) {
+            base += part;
+            CreateDirectoryA(base.c_str(), nullptr);
+        }
+#else
         std::string dir = Config::Get().GetString("Storage", "LocalSave", "saves");
         std::string base = (dir.size() > 1 && dir[1] == ':') ? dir : GameDirectory() + dir;
         CreateDirectoryA(base.c_str(), nullptr);
         base += "\\" + Identity::Get().LocalUser().Puid;
         CreateDirectoryA(base.c_str(), nullptr);
+#endif
         g_rootCache = base + "\\";
     }
     return g_rootCache;
@@ -139,6 +151,10 @@ std::string ProjectName() {
 // %LOCALAPPDATA%\<Project>\Saved\SaveGames\ - where the engine actually keeps
 // the player's progress.
 const std::string& SaveGamesDir() {
+#ifdef FERAXIA_COOP
+    static const std::string disabled;
+    return disabled;
+#endif
     static std::string cache = [] {
         std::string cfg = Config::Get().GetString("Storage", "SaveGamesDir", "");
         if (!cfg.empty()) {

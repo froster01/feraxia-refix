@@ -679,7 +679,11 @@ namespace UnrealSteamEmu {
         char envProfileId[64] = { 0 };
         bool hasExplicitProfile = (GetEnvironmentVariableA("REFIX_PROFILE_ID", envProfileId, sizeof(envProfileId)) > 0 && envProfileId[0] != '\0');
         bool profileIdentity = false;
+#ifdef FERAXIA_COOP
+        {
+#else
         if (bAutoIdentity && (!envSid[0] || hasExplicitProfile)) {
+#endif
             ReFixOverlay::Identity profile;
             if (ReFixOverlay::ResolveIdentity(g_appID, iniPath, profile) && profile.steamId != 0) {
                 profileIdentity = true;
