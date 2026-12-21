@@ -1079,6 +1079,13 @@ namespace UnrealSteamEmu {
         }
     }
 
+    static void LogGameServerCallbackDispatch(int iCallback, int listeners, const char* pump) {
+        static std::atomic<int> s_lines{ 0 };
+        if (s_lines.fetch_add(1) < 200) {
+            ReFixLog("[GameServer] Delivered callback %d to %d listener(s) via %s", iCallback, listeners, pump);
+        }
+    }
+
     void PostGameServerCallback(int iCallback, const void* pData, size_t dataSize, double delaySeconds) {
         std::lock_guard<std::recursive_mutex> lock(g_emuMutex);
         QueuedCallbackItem item;
@@ -3878,9 +3885,11 @@ namespace UnrealSteamEmu {
             for (auto it = g_callbackQueue.begin(); it != g_callbackQueue.end(); ) {
                 if (it->isGameServer && now >= it->triggerTime) {
                     auto range = g_serverCallbacks.equal_range(it->iCallback);
+                    int listeners = 0;
                     for (auto cbIt = range.first; cbIt != range.second; ++cbIt) {
-                        if (cbIt->second) cbToDispatch.push_back({ cbIt->second, it->data });
+                        if (cbIt->second) { cbToDispatch.push_back({ cbIt->second, it->data }); ++listeners; }
                     }
+                    LogGameServerCallbackDispatch(it->iCallback, listeners, "RunCallbacks");
                     if (!it->manualQueued) {
                         it->manualQueued = true;
                         PushManualCallbackTo(g_manualServerCallbackQueue, *it);
@@ -3962,9 +3971,11 @@ namespace UnrealSteamEmu {
             for (auto it = g_callbackQueue.begin(); it != g_callbackQueue.end(); ) {
                 if (it->isGameServer && now >= it->triggerTime) {
                     auto range = g_serverCallbacks.equal_range(it->iCallback);
+                    int listeners = 0;
                     for (auto cbIt = range.first; cbIt != range.second; ++cbIt) {
-                        if (cbIt->second) serverCbToDispatch.push_back({ cbIt->second, it->data });
+                        if (cbIt->second) { serverCbToDispatch.push_back({ cbIt->second, it->data }); ++listeners; }
                     }
+                    LogGameServerCallbackDispatch(it->iCallback, listeners, "GameServer_RunCallbacks");
                     if (!it->manualQueued) {
                         it->manualQueued = true;
                         PushManualCallbackTo(g_manualServerCallbackQueue, *it);
@@ -9010,6 +9021,20 @@ namespace UnrealSteamEmu {
     };
     static CSteamUGCEmu g_steamUGCInstance;
 
+    // Game-server calls are logged (capped) so a failing session host shows where it stopped.
+    static void GsTrace(const char* fmt, ...) {
+        static std::atomic<int> s_lines{ 0 };
+        const int n = s_lines.fetch_add(1);
+        if (n > 400) return;
+        char buf[512];
+        va_list args;
+        va_start(args, fmt);
+        _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, args);
+        va_end(args);
+        ReFixLog("[GameServer] %s%s", buf, n == 400 ? " (further game-server calls not logged)" : "");
+    }
+    static const char* GsStr(const char* s) { return s ? s : "(null)"; }
+
     // --- ISteamGameServer ---
     class CSteamGameServerEmu : public ISteamGameServer {
     public:
@@ -9025,11 +9050,12 @@ namespace UnrealSteamEmu {
             PublishLocalServer(effectivePort);
             return true;
         }
-        virtual void SetProduct(const char *pszProduct) override {}
-        virtual void SetGameDescription(const char *pszGameDescription) override {}
-        virtual void SetModDir(const char *pszModDir) override {}
-        virtual void SetDedicatedServer(bool bDedicated) override {}
+        virtual void SetProduct(const char *pszProduct) override { GsTrace("SetProduct('%s')", GsStr(pszProduct)); }
+        virtual void SetGameDescription(const char *pszGameDescription) override { GsTrace("SetGameDescription('%s')", GsStr(pszGameDescription)); }
+        virtual void SetModDir(const char *pszModDir) override { GsTrace("SetModDir('%s')", GsStr(pszModDir)); }
+        virtual void SetDedicatedServer(bool bDedicated) override { GsTrace("SetDedicatedServer(%d)", (int)bDedicated); }
         virtual void LogOn(const char *pszToken) override {
+            GsTrace("LogOn(%s): queueing SteamServersConnected_t (101) and GSPolicyResponse_t (115)", pszToken ? "token" : "anonymous");
             SteamServersConnected_t resp = {};
             QueuedCallbackItem item;
             item.iCallback = SteamServersConnected_t::k_iCallback;
@@ -9050,25 +9076,32 @@ namespace UnrealSteamEmu {
             g_callbackQueue.push_back(itemPol);
         }
         virtual void LogOnAnonymous() override { LogOn(nullptr); }
-        virtual void LogOff() override {}
-        virtual bool BLoggedOn() override { return true; }
-        virtual bool BSecure() override { return false; }
+        virtual void LogOff() override { GsTrace("LogOff()"); }
+        virtual bool BLoggedOn() override {
+            static std::atomic<int> s_calls{ 0 };
+            if (s_calls.fetch_add(1) < 3) GsTrace("BLoggedOn() -> 1");
+            return true;
+        }
+        virtual bool BSecure() override { GsTrace("BSecure() -> 0"); return false; }
         virtual CSteamID GetSteamID() override {
-            return CSteamID(0x0110000100000000ULL | (uint64_t)((g_localSteamID & 0xFFFFFFFF) ^ 0x0000000012345678ULL));
+            CSteamID id(0x0110000100000000ULL | (uint64_t)((g_localSteamID & 0xFFFFFFFF) ^ 0x0000000012345678ULL));
+            static std::atomic<int> s_calls{ 0 };
+            if (s_calls.fetch_add(1) < 3) GsTrace("GetSteamID() -> %llu", id.ConvertToUint64());
+            return id;
         }
         virtual bool WasRestartRequested() override { return false; }
-        virtual void SetMaxPlayerCount(int cPlayersMax) override {}
-        virtual void SetBotPlayerCount(int cBotplayers) override {}
-        virtual void SetServerName(const char *pszServerName) override {}
-        virtual void SetMapName(const char *pszMapName) override {}
-        virtual void SetPasswordProtected(bool bPasswordProtected) override {}
+        virtual void SetMaxPlayerCount(int cPlayersMax) override { GsTrace("SetMaxPlayerCount(%d)", cPlayersMax); }
+        virtual void SetBotPlayerCount(int cBotplayers) override { GsTrace("SetBotPlayerCount(%d)", cBotplayers); }
+        virtual void SetServerName(const char *pszServerName) override { GsTrace("SetServerName('%s')", GsStr(pszServerName)); }
+        virtual void SetMapName(const char *pszMapName) override { GsTrace("SetMapName('%s')", GsStr(pszMapName)); }
+        virtual void SetPasswordProtected(bool bPasswordProtected) override { GsTrace("SetPasswordProtected(%d)", (int)bPasswordProtected); }
         virtual void SetSpectatorPort(uint16 unSpectatorPort) override {}
         virtual void SetSpectatorServerName(const char *pszSpectatorServerName) override {}
-        virtual void ClearAllKeyValues() override {}
-        virtual void SetKeyValue(const char *pKey, const char *pValue) override {}
-        virtual void SetGameTags(const char *m_szGameTags) override {}
-        virtual void SetGameData(const char *m_szGameData) override {}
-        virtual void SetRegion(const char *pszRegion) override {}
+        virtual void ClearAllKeyValues() override { GsTrace("ClearAllKeyValues()"); }
+        virtual void SetKeyValue(const char *pKey, const char *pValue) override { GsTrace("SetKeyValue('%s', '%s')", GsStr(pKey), GsStr(pValue)); }
+        virtual void SetGameTags(const char *m_szGameTags) override { GsTrace("SetGameTags('%s')", GsStr(m_szGameTags)); }
+        virtual void SetGameData(const char *m_szGameData) override { GsTrace("SetGameData('%s')", GsStr(m_szGameData)); }
+        virtual void SetRegion(const char *pszRegion) override { GsTrace("SetRegion('%s')", GsStr(pszRegion)); }
 
         virtual bool SendUserConnectAndAuthenticate(uint32 unIPClient, const void *pvAuthBlob, uint32 cubAuthBlobSize, CSteamID *pSteamIDUser) override {
             CSteamID clientID(g_localSteamID ^ 0x01);
@@ -9115,20 +9148,21 @@ namespace UnrealSteamEmu {
         virtual SteamIPAddress_t GetPublicIP() override {
             SteamIPAddress_t ip = {};
             ip.m_eType = k_ESteamIPTypeIPv4;
+            ip.m_unIPv4 = 0x7F000001;
             std::string localIP = ReFixNet::GetLocalIP();
             if (!localIP.empty()) {
                 unsigned int a = 0, b = 0, c = 0, d = 0;
                 if (sscanf(localIP.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) == 4) {
                     ip.m_unIPv4 = (a << 24) | (b << 16) | (c << 8) | d;
-                    return ip;
                 }
             }
-            ip.m_unIPv4 = 0x7F000001;
+            static std::atomic<int> s_calls{ 0 };
+            if (s_calls.fetch_add(1) < 3) GsTrace("GetPublicIP() -> %u.%u.%u.%u", (ip.m_unIPv4 >> 24) & 255, (ip.m_unIPv4 >> 16) & 255, (ip.m_unIPv4 >> 8) & 255, ip.m_unIPv4 & 255);
             return ip;
         }
         virtual bool HandleIncomingPacket(const void *pData, int cbData, uint32 srcIP, uint16 srcPort) override { return true; }
         virtual int GetNextOutgoingPacket(void *pOut, int cbMaxOut, uint32 *pNetAdr, uint16 *pPort) override { return 0; }
-        virtual void SetAdvertiseServerActive(bool bActive) override {}
+        virtual void SetAdvertiseServerActive(bool bActive) override { GsTrace("SetAdvertiseServerActive(%d)", (int)bActive); }
         virtual SteamAPICall_t AssociateWithClan(CSteamID steamIDClan) override { return 0; }
         virtual SteamAPICall_t ComputeNewPlayerCompatibility(CSteamID steamIDNewPlayer) override { return 0; }
         virtual void SetMasterServerHeartbeatInterval_DEPRECATED(int iHeartbeatInterval) override {}

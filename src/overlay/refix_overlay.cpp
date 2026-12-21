@@ -318,6 +318,7 @@ bool ResolveIdentity(uint32_t appId, const std::string& iniPath, Identity& out) 
     std::vector<Profile> all = profiles::LoadAll();
     const std::wstring game = profiles::GameKey();
     std::optional<Profile> steamProfile;
+#endif
 #if REFIX_STEAM_LINK
     std::wstring steamErr;
     std::optional<SteamSession> session = profiles::ReadSteamSession(steamErr);
@@ -369,6 +370,7 @@ bool ResolveIdentity(uint32_t appId, const std::string& iniPath, Identity& out) 
         }
     }
     if (steamInstalled || (ReFixIsWine() && session)) {
+#ifndef FERAXIA_COOP
         std::optional<Profile> signedIn;
         // Only the IPC-verified account is eligible for automatic import under Wine.
         if (!ReFixIsWine()) {
@@ -378,8 +380,11 @@ bool ResolveIdentity(uint32_t appId, const std::string& iniPath, Identity& out) 
             }
         }
         if (session && !signedIn) signedIn = ImportSteamAccount(*session, all);
+#endif
         if (WantSteamOnline(session.has_value())) {
+#ifndef FERAXIA_COOP
             steamProfile = signedIn;
+#endif
             enableSteamLink = true;
         }
         // Issue #42: say why Mixed stayed on LAN, so a log settles it.
@@ -390,6 +395,7 @@ bool ResolveIdentity(uint32_t appId, const std::string& iniPath, Identity& out) 
         ReFixLog("[SteamLink] Steam is not installed: online services OFF (LAN only)");
     }
 #endif
+#ifndef FERAXIA_COOP
     const std::vector<Profile> mine = profiles::ForGame(all, game);
     const bool otherInstance = saves::OtherInstanceRunning();
 

@@ -130,7 +130,9 @@ void App::DrawOverlay(ImVec2 viewport) {
         feraxia::apply_theme(ImGui::GetStyle());
         auto shell = feraxia::layout(viewport.x, viewport.y, ImGui::GetFontSize());
         bool show = true;
-        static bool history = false;
+        enum class Page { User, History, Steam };
+        static Page page = Page::User;
+        const bool popupWasOpen = popupOpenLastFrame_;
         if (feraxia::begin_shell(shell, "Return to game", show)) {
             feraxia::begin_navigation(shell);
             if (active_) {
@@ -138,10 +140,13 @@ void App::DrawOverlay(ImVec2 viewport) {
                 ImGui::TextDisabled("%llu", static_cast<unsigned long long>(active_->steamId));
             }
             ImGui::Separator();
-            if (feraxia::navigation_button("User", !history)) history = false;
-            if (feraxia::navigation_button("History", history)) history = true;
+            if (feraxia::navigation_button("User", page == Page::User)) page = Page::User;
+            if (feraxia::navigation_button("History", page == Page::History)) page = Page::History;
+#if REFIX_STEAM_LINK
+            if (feraxia::navigation_button("Steam", page == Page::Steam)) page = Page::Steam;
+#endif
             feraxia::begin_content(shell);
-            if (history) {
+            if (page == Page::History) {
                 ImGui::TextUnformatted("Achievements and progress");
                 for (const auto& entry : achievements_) {
                     if (!entry.ActivityTime()) continue;
@@ -150,8 +155,28 @@ void App::DrawOverlay(ImVec2 viewport) {
                     if (entry.unlocked) ImGui::TextDisabled("Unlocked");
                     else ImGui::TextDisabled("%u / %u", entry.progress, entry.progressMax);
                 }
+#if REFIX_STEAM_LINK
+            } else if (page == Page::Steam) {
+                const auto top = ImGui::GetCursorScreenPos();
+                const float right = top.x + ImGui::GetContentRegionAvail().x;
+                const bool installed = DrawSteamButton(right, top.y + ui::S(26)) < right;
+                ImGui::SetCursorScreenPos(top);
+                if (ImGui::Button("Settings")) {
+                    settingsSection_ = kSettingsEmulation;
+                    settingsRequested_ = true;
+                }
+                ImGui::SetCursorScreenPos(ImVec2(top.x, top.y + ui::S(60)));
+                if (SteamPanelVisible()) {
+                    auto size = ImGui::GetContentRegionAvail();
+                    size.y = (std::max)(size.y, ui::S(150));
+                    DrawFriends(ImGui::GetCursorScreenPos(), size);
+                } else {
+                    ImGui::TextWrapped("%s", installed ? "Use the Steam button to turn on online services."
+                                                       : "Install Steam to play with Steam friends.");
+                }
+#endif
             } else {
-                ImGui::TextUnformatted("Private room");
+                ImGui::TextUnformatted("Players");
                 for (const auto& row : rows_) {
                     if (!row.sameGame) continue;
                     ImGui::PushID(&row);
@@ -163,10 +188,18 @@ void App::DrawOverlay(ImVec2 viewport) {
                 }
             }
             feraxia::end_content(shell);
+#if REFIX_STEAM_LINK
+            DrawSteamConfirm();
+            DrawSettingsModal(viewport);
+            DrawOverlayCautionModals(viewport);
+            DrawDisplayConfirmModal(viewport);
+            DrawLangRestartModal(viewport);
+            popupOpenLastFrame_ = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+#endif
         }
         ImGui::End();
         ImGui::GetStyle() = saved;
-        if (!show || ImGui::IsKeyPressed(ImGuiKey_Escape)) CloseOverlay();
+        if (!show || (!popupWasOpen && ImGui::IsKeyPressed(ImGuiKey_Escape))) CloseOverlay();
         DrawToasts(viewport, false);
         return;
     }

@@ -10,13 +10,28 @@ int main() {
     Mode::SetMode(ReFixNetworkMode::Online);
     assert(Mode::IsLanOnly());
     const char* path = "./feraxia_test.ini";
-    std::ofstream(path) << "[Network]\nMode=force_online\nInternetAccess=allow\n";
+
+    // Steam Link does not switch the game to the Online network provider.
+    std::ofstream(path) << "[Steam]\nOnlineServices=on\n[Network]\nMode=force_online\nInternetAccess=allow\n";
     Mode::LoadMode(path);
     assert(Mode::IsLanOnly());
     assert(!Mode::IsExternalNetworkingAllowed());
+    assert(Mode::IsInternetEgressAllowed());
+
+    // Internet access is the default when ReFix.ini does not mention it.
+    std::ofstream(path) << "[Online]\nMode=lan\n";
+    Mode::LoadMode(path);
+    assert(Mode::IsLanOnly());
+    assert(Mode::IsInternetEgressAllowed());
+
+    std::ofstream(path) << "[Network]\nInternetAccess=block\n";
+    Mode::LoadMode(path);
+    assert(Mode::IsLanOnly());
     assert(!Mode::IsInternetEgressAllowed());
+
     std::ofstream(path) << "[Network]\nMode=offline\n";
     Mode::LoadMode(path);
     assert(Mode::IsOffline());
+    assert(!Mode::IsInternetEgressAllowed());
     std::remove(path);
 }

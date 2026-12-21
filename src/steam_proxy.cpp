@@ -14,6 +14,7 @@
 #include "network/network_mode.h"
 #include "providers/provider_factory.h"
 #include <vector>
+#include <algorithm>
 #include <unordered_map>
 #include <thread>
 #include <mutex>
@@ -4294,6 +4295,18 @@ struct PendingAuthCallback {
 };
 static std::vector<PendingAuthCallback> g_pendingAuthCallbacks;
 static std::mutex g_pendingAuthMutex;
+// GetTicketForWebApiResponse_t (168) listeners. Steam answers only a GetAuthTicketForWebApi request, so these
+// are never fired at startup or on registration: REANIMAL's handler crashed on an unrequested ticket.
+static std::vector<void*> g_webApiTicketCallbacks;
+
+// GetTicketForWebApiResponse_t as laid out by the Steamworks SDK (isteamuser.h).
+struct ReFix_GetTicketForWebApiResponse {
+    uint32_t m_hAuthTicket;
+    int32_t  m_eResult;
+    int32_t  m_cubTicket;
+    uint8_t  m_rgubTicket[2560];
+};
+static_assert(sizeof(ReFix_GetTicketForWebApiResponse) == 2572, "GetTicketForWebApiResponse_t layout");
 
 #ifndef _WIN64
 // Same virtual layout as Valve's CCallbackBase (declaration order identical, so MSVC emits the
@@ -4467,20 +4480,19 @@ static void DispatchAuthCallbacksImmediately(int targetCallback) {
     std::vector<void*> targets;
     {
         std::lock_guard<std::mutex> lg(g_pendingAuthMutex);
-        for (const auto& item : g_pendingAuthCallbacks) {
-            if (item.iCallback == targetCallback && item.pCallback) {
-                targets.push_back(item.pCallback);
+        if (targetCallback == 168) {
+            targets = g_webApiTicketCallbacks;
+        } else {
+            for (const auto& item : g_pendingAuthCallbacks) {
+                if (item.iCallback == targetCallback && item.pCallback) {
+                    targets.push_back(item.pCallback);
+                }
             }
         }
     }
     for (void* pCb : targets) {
         if (targetCallback == 168) {
-            struct {
-                uint32_t m_hAuthTicket;
-                int32_t  m_eResult;
-                int32_t  m_cubTicket;
-                uint8_t  m_rgubTicket[1024];
-            } data = {};
+            ReFix_GetTicketForWebApiResponse data = {};
             data.m_hAuthTicket = handle;
             data.m_eResult = 1; // k_EResultOK
             data.m_cubTicket = (int32_t)g_lastAuthTicketData.size();
@@ -4541,27 +4553,6 @@ static void DispatchPendingAuthCallbacks() {
             if (SafeCallRun(item.pCallback, &data)) {
                 ReFixLog("DispatchPendingAuthCallbacks: Successfully dispatched EncryptedAppTicketResponse_t (154) to %p", item.pCallback);
             }
-        } else if (item.iCallback == 168) {
-            uint32_t handle = g_lastAuthTicketHandle ? g_lastAuthTicketHandle : 1;
-            if (g_lastAuthTicketData.empty()) {
-                g_lastAuthTicketData = GenerateDummyAuthTicket();
-            }
-            struct {
-                uint32_t m_hAuthTicket;
-                int32_t  m_eResult;
-                int32_t  m_cubTicket;
-                uint8_t  m_rgubTicket[1024];
-            } data = {};
-            data.m_hAuthTicket = handle;
-            data.m_eResult = 1; // k_EResultOK
-            data.m_cubTicket = (int32_t)g_lastAuthTicketData.size();
-            if (data.m_cubTicket > 0 && data.m_cubTicket <= sizeof(data.m_rgubTicket)) {
-                memcpy(data.m_rgubTicket, g_lastAuthTicketData.data(), data.m_cubTicket);
-            }
-
-            if (SafeCallRun(item.pCallback, &data, handle)) {
-                ReFixLog("DispatchPendingAuthCallbacks: Successfully dispatched GetTicketForWebApiResponse_t (168, handle=%u) to %p", handle, item.pCallback);
-            }
         } else if (item.iCallback == 163) {
             uint32_t handle = g_lastAuthTicketHandle ? g_lastAuthTicketHandle : 1;
             struct {
@@ -4611,6 +4602,9 @@ static void Intercepted_SteamAPI_UnregisterCallback(void* pCallback) {
                 ++it;
             }
         }
+        g_webApiTicketCallbacks.erase(
+            std::remove(g_webApiTicketCallbacks.begin(), g_webApiTicketCallbacks.end(), pCallback),
+            g_webApiTicketCallbacks.end());
     }
     if (!ReFix::NetworkModeManager::IsOnline()) {
         UnrealSteamEmu::UnregisterCallback((CCallbackBase*)pCallback);
@@ -4655,32 +4649,14 @@ static void Intercepted_SteamAPI_RegisterCallback(void* pCallback, int iCallback
             g_pendingAuthCallbacks.push_back({ pCallback, iCallback, 0, 0 });
             ReFixLog("  -> Queued auth callback %d for %p", iCallback, pCallback);
         } else if (iCallback == 168) {
-            if (s_runCallbacksLogged > 0) {
-                // Runtime auth ticket request (e.g. RedpointEOS FSteamCredentialObtainer)
-                uint32_t handle = g_lastAuthTicketHandle ? g_lastAuthTicketHandle : 1;
-                if (g_lastAuthTicketData.empty()) {
-                    g_lastAuthTicketData = GenerateDummyAuthTicket();
-                }
-                struct {
-                    uint32_t m_hAuthTicket;
-                    int32_t  m_eResult;
-                    int32_t  m_cubTicket;
-                    uint8_t  m_rgubTicket[1024];
-                } data = {};
-                data.m_hAuthTicket = handle;
-                data.m_eResult = 1; // k_EResultOK
-                data.m_cubTicket = (int32_t)g_lastAuthTicketData.size();
-                if (data.m_cubTicket > 0 && data.m_cubTicket <= sizeof(data.m_rgubTicket)) {
-                    memcpy(data.m_rgubTicket, g_lastAuthTicketData.data(), data.m_cubTicket);
-                }
-                if (SafeCallRun(pCallback, &data, handle)) {
-                    ReFixLog("  -> Runtime: Immediately dispatched GetTicketForWebApiResponse_t (168, handle=%u) to %p", handle, pCallback);
-                }
-            } else {
-                std::lock_guard<std::mutex> lg(g_pendingAuthMutex);
-                g_pendingAuthCallbacks.push_back({ pCallback, iCallback, 0, 0 });
-                ReFixLog("  -> Startup: Queued auth callback 168 for %p", pCallback);
+            // Delivered only in answer to GetAuthTicketForWebApi (RedpointEOS FSteamCredentialObtainer
+            // registers, then requests): the LAN emulator posts it through the callback queue.
+            std::lock_guard<std::mutex> lg(g_pendingAuthMutex);
+            if (std::find(g_webApiTicketCallbacks.begin(), g_webApiTicketCallbacks.end(), pCallback) ==
+                g_webApiTicketCallbacks.end()) {
+                g_webApiTicketCallbacks.push_back(pCallback);
             }
+            ReFixLog("  -> Tracked GetTicketForWebApiResponse_t (168) listener %p (sent on ticket request only)", pCallback);
         }
     }
 }

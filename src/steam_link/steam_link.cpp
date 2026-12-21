@@ -13,6 +13,10 @@
 #include "../mods/mod_host.h"
 #include "../refix_wine.h"
 #include "../overlay/overlay_settings.h"
+#ifdef FERAXIA_COOP
+#include "../lan_core/feraxia_targets.h"
+#include "../lan_core/refix_vpn_discovery.h"
+#endif
 
 #include <atomic>
 #include <condition_variable>
@@ -246,10 +250,29 @@ void SendFrom(SOCKET s, uint32_t ip, uint16_t port, const std::vector<uint8_t>& 
     sendto(s, (const char*)data.data(), (int)data.size(), 0, (const sockaddr*)&to, sizeof(to));
 }
 
+#ifdef FERAXIA_COOP
+bool AllowsBridgePeer(uint32_t ip) {
+    if (!ip || IsVirtual(ip)) return false;
+    if ((ip >> 24) == 127 || feraxia::AllowsPeer(ip)) return true;
+    // A local game may use any adapter, not just the one advertised by LanCore.
+    static thread_local std::set<uint32_t> local;
+    static thread_local ULONGLONG refresh = 0;
+    const auto now = GetTickCount64();
+    if (now >= refresh) {
+        local = refix_vpn::CollectLocalIpv4Set();
+        refresh = now + 250;
+    }
+    return local.count(ip) != 0;
+}
+#endif
+
 // A friend's datagram goes out on this LAN from the friend's bridge socket, with the endpoint it advertises
 // (its own unreachable LAN address) replaced by the bridge's. `broadcast`: a LanCore discovery broadcast,
 // repeated on the discovery ports; anything else is not repeated.
 void BridgeToLan(uint64_t from, uint16_t srcPort, uint32_t ip, uint16_t port, const uint8_t* data, size_t n, bool broadcast) {
+#ifdef FERAXIA_COOP
+    if (!broadcast && !AllowsBridgePeer(ip)) return;
+#endif
     const uint32_t lanIp = g_lanIp ? g_lanIp.load() : 0x7F000001u;
     if (!lanIp) return;
     std::vector<uint8_t> copy(data, data + n);
@@ -263,10 +286,17 @@ void BridgeToLan(uint64_t from, uint16_t srcPort, uint32_t ip, uint16_t port, co
         return;
     }
     if (!rewritten) return;
+#ifdef FERAXIA_COOP
+    auto targets = feraxia::ReadTargets();
+    targets.insert(0x7F000001u);
+    for (uint16_t p = kDiscoveryPortFirst; p <= kDiscoveryPortLast; ++p)
+        for (uint32_t target : targets) SendFrom(b->s, target, p, copy);
+#else
     const uint32_t subnet = (lanIp & 0xFFFFFF00u) | 0xFFu;
     for (uint16_t p = kDiscoveryPortFirst; p <= kDiscoveryPortLast; ++p) {
         for (uint32_t target : { 0xFFFFFFFFu, subnet, 0x7F000001u }) SendFrom(b->s, target, p, copy);
     }
+#endif
 }
 
 // LAN players answering a friend's bridge socket: their datagrams go to that friend, tagged with their address.
@@ -281,6 +311,9 @@ void PumpBridges() {
             int fromLen = sizeof(from);
             int n;
             while ((n = recvfrom(b.s, (char*)buf.data(), (int)buf.size(), 0, (sockaddr*)&from, &fromLen)) > 0) {
+#ifdef FERAXIA_COOP
+                if (!AllowsBridgePeer(ntohl(from.sin_addr.s_addr))) continue;
+#endif
                 out.push_back({ key.first, key.second, ntohl(from.sin_addr.s_addr), ntohs(from.sin_port),
                                 std::vector<uint8_t>(buf.begin(), buf.begin() + n) });
                 fromLen = sizeof(from);
@@ -1266,6 +1299,9 @@ void SetSocketCallback(SocketCallback cb) { g_sockCb = cb; }
 
 void ForwardFromLan(uint32_t ip, uint16_t port, const void* wire, size_t len, uint16_t dstPort) {
     if (g_state != State::Online || IsVirtual(ip) || !wire || !len) return;
+#ifdef FERAXIA_COOP
+    if (!AllowsBridgePeer(ip)) return;
+#endif
     // Deduplicate identical discovery/lobby datagrams received simultaneously across multiple ports/interfaces.
     uint64_t h = 14695981039346656037ULL ^ ((uint64_t)dstPort << 16) ^ (uint64_t)len;
     const auto* bytes = static_cast<const uint8_t*>(wire);
