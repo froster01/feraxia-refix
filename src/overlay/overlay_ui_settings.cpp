@@ -506,15 +506,19 @@ void App::DrawSettingsModal(ImVec2 viewport) {
 
     // Sidebar.
     static const NavGroup kGroups[] = {
+#if !defined(FERAXIA_COOP) || !REFIX_STEAM_LINK
         { "OVERLAY", "OVERLAY", { { kSettingsGeneral, ui::icon::Settings, "General", "General" },
                                   { kSettingsNotifications, ui::icon::Bell, "Notifications", "Notificaciones" } }, 2 },
         { "PERSONALIZATION", "PERSONALIZACIÓN", { { kSettingsAppearance, ui::icon::Edit, "Appearance", "Aspecto" },
                                                   { kSettingsSound, ui::icon::Volume, "Sound", "Sonido" },
                                                   { kSettingsBlu, ui::icon::StarFill, "BLU membership", "Membresía BLU" } }, 3 },
+#endif
 #if REFIX_STEAM_LINK
         { "GAME", "JUEGO", { { kSettingsEmulation, ui::icon::Switch, "Emulation", "Emulación" } }, 1 },
 #endif
+#if !defined(FERAXIA_COOP) || !REFIX_STEAM_LINK
         { "PROFILES", "PERFILES", { { kSettingsSync, ui::icon::Refresh, "Syncing", "Sincronización" } }, 1 },
+#endif
     };
     if (settingsSection_ < kSettingsGeneral || settingsSection_ > kSettingsSync
 #if !REFIX_STEAM_LINK

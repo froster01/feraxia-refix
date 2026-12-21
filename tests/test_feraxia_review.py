@@ -80,11 +80,15 @@ class ReviewTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 review.verify(file, review.digest(b"original"))
 
-    def test_rejects_online_flags(self):
+    def test_requires_mixed_lan_flags(self):
+        command = "cl /DFERAXIA_COOP=1 /DREFIX_LAN_EDITION=1 /DREFIX_STEAM_LINK=1 src/demo.cpp"
+        helper = "cl src/steam_link/steam_host.cpp /link /SUBSYSTEM:WINDOWS"
+        self.assertEqual(review.expected_units(command + "\n" + helper),
+                         {review.ROOT / "src/demo.cpp", review.ROOT / "src/steam_link/steam_host.cpp"})
         with self.assertRaises(ValueError):
-            review.expected_units(
-                "cl /DFERAXIA_COOP=1 /DREFIX_STEAM_LINK=1 src/demo.cpp"
-            )
+            review.expected_units(command.replace("LINK=1", "LINK=0") + "\n" + helper)
+        with self.assertRaises(ValueError):
+            review.expected_units(command.replace("EDITION=1", "EDITION=0") + "\n" + helper)
 
 
 if __name__ == "__main__":

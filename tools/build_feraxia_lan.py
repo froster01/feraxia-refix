@@ -1,4 +1,4 @@
-"""Build only the two pure LAN targets in a VS 2022 developer shell."""
+"""Build Feraxia LAN with Steam Link and its matching host in a VS 2022 shell."""
 
 import hashlib
 import json
@@ -40,10 +40,16 @@ definitions = [
     line for line in lines if line.startswith("cl ") and "/DFERAXIA_COOP=1" in line
 ]
 if (
-    "/DREFIX_STEAM_LINK=0" not in compile_line
+    "/DREFIX_STEAM_LINK=1" not in compile_line.split()
     or "/DREFIX_LAN_EDITION=1" not in compile_line
 ):
-    raise SystemExit("Expected pure LAN flags")
+    raise SystemExit("Expected LAN + Steam Link flags")
+host = out / ("refix_steamhost64.exe" if x64 else "refix_steamhost.exe")
+(host_line,) = [line for line in lines if line.startswith("cl ") and r"src\steam_link\steam_host.cpp" in line]
+host_dir = build if x64 else Path("bin/lan/x86")
+host_line = host_line.replace(f"/Fo{build}\\", f"/Fo{out}\\").replace(f"/Fe{host_dir / host.name}", f"/Fe{host}")
+if f"/Fe{host}" not in host_line.split():
+    raise SystemExit("Unexpected Steam host output path")
 # Each build needs a fresh directory so removed dependencies cannot linger.
 deps = out / ("deps-" + secrets.token_hex(5))
 deps.mkdir()
@@ -59,6 +65,8 @@ script.write_text(
             compile_line.replace(
                 "cl /nologo", f"cl /MP3 /nologo /sourceDependencies {deps}"
             ),
+            "if errorlevel 1 exit /b 1",
+            host_line.replace("cl /nologo", f"cl /nologo /sourceDependencies {deps}"),
             "exit /b %errorlevel%",
         ]
     ).replace(str(Path(loader)), str(lib)),
@@ -66,13 +74,11 @@ script.write_text(
 )
 subprocess.run([str(script)], check=True)
 dll = out / ("steam_api64.dll" if x64 else "steam_api.dll")
-data = dll.read_bytes()
-if any(name in data.lower() for name in (b"refix_steamhost", b"refix_steamlink")):
-    raise SystemExit("Unexpected online helper dependency")
-digest = hashlib.sha256(data).hexdigest()
+digest = hashlib.sha256(dll.read_bytes()).hexdigest()
 record = {
     "arch": arch,
     "dll": digest,
+    "steamhost": hashlib.sha256(host.read_bytes()).hexdigest(),
     "loader": expected[arch],
     "dependencies": deps.name,
     "reports": {
@@ -83,3 +89,4 @@ if not record["reports"]:
     raise SystemExit("Missing compiler dependency reports")
 (out / "audit.json").write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
 print(dll, digest)
+print(host, record["steamhost"])

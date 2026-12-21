@@ -65,6 +65,7 @@ constexpr size_t kFriendBytes = 60000;             // one datagram
 struct Api {
     HMODULE dll = nullptr;
     bool (*Init)() = nullptr;
+    int (*InitFlat)(char*) = nullptr;
     void (*Shutdown)() = nullptr;
     void (*RunCallbacks)() = nullptr;
     void (*RegisterCallback)(void*, int) = nullptr;
@@ -866,7 +867,9 @@ bool LoadValve(const std::wstring& dir) {
             Log("Valve Steam API DLL load failed (error %lu)", GetLastError());
             continue;
         }
-        const bool ok = Resolve(g_api.Init, "SteamAPI_Init") && Resolve(g_api.Shutdown, "SteamAPI_Shutdown") &&
+        const bool hasInit = ResolveAny(g_api.Init, { "SteamAPI_Init", "SteamAPI_InitSafe" })
+            || Resolve(g_api.InitFlat, "SteamAPI_InitFlat");
+        const bool ok = hasInit && Resolve(g_api.Shutdown, "SteamAPI_Shutdown") &&
             Resolve(g_api.RunCallbacks, "SteamAPI_RunCallbacks") &&
             Resolve(g_api.RegisterCallback, "SteamAPI_RegisterCallback") &&
             Resolve(g_api.UnregisterCallback, "SteamAPI_UnregisterCallback") &&
@@ -961,7 +964,15 @@ bool InitAsBridgeApp() {
     const std::wstring appStr = std::to_wstring(g_bridgeAppId ? g_bridgeAppId : 480);
     SetEnvironmentVariableW(L"SteamAppId", appStr.c_str());
     SetEnvironmentVariableW(L"SteamGameId", appStr.c_str());
-    if (!g_api.Init()) return false;
+    bool inited = false;
+    if (g_api.Init) {
+        inited = g_api.Init();
+    } else if (g_api.InitFlat) {
+        char errMsg[1024] = {};
+        inited = (g_api.InitFlat(errMsg) == 0);
+        if (!inited && errMsg[0]) Log("SteamAPI_InitFlat failed: %s", errMsg);
+    }
+    if (!inited) return false;
     g_msgs = g_api.Messages();
     g_friends = g_api.FriendsIface();
     void* user = g_api.UserIface();

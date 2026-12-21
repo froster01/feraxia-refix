@@ -731,7 +731,10 @@ void LanTransport::ReactorThreadLoop() {
                 while (r > 0) {
                     if (LanFirewall::Get().IsAllowedSockaddr(reinterpret_cast<const sockaddr*>(&fromSin))) {
                         LanEndpoint fromEp{ntohl(fromSin.sin_addr.s_addr), ntohs(fromSin.sin_port)};
-                        ProcessInboundWirePacket(rxBuf, static_cast<size_t>(r), fromEp);
+#ifdef FERAXIA_COOP
+                        if (feraxia::AllowsPeer(fromEp.ipv4))
+#endif
+                            ProcessInboundWirePacket(rxBuf, static_cast<size_t>(r), fromEp);
                     }
                     fromLen = sizeof(fromSin);
                     r = recvfrom(m_groupSocket, reinterpret_cast<char*>(rxBuf), sizeof(rxBuf), 0,
@@ -748,7 +751,10 @@ void LanTransport::ReactorThreadLoop() {
                 while (r > 0) {
                     if (LanFirewall::Get().IsAllowedSockaddr(reinterpret_cast<const sockaddr*>(&fromSin))) {
                         LanEndpoint fromEp{ntohl(fromSin.sin_addr.s_addr), ntohs(fromSin.sin_port)};
-                        ProcessInboundWirePacket(rxBuf, static_cast<size_t>(r), fromEp);
+#ifdef FERAXIA_COOP
+                        if (feraxia::AllowsPeer(fromEp.ipv4))
+#endif
+                            ProcessInboundWirePacket(rxBuf, static_cast<size_t>(r), fromEp);
                     }
                     fromLen = sizeof(fromSin);
                     r = recvfrom(m_dataSocket, reinterpret_cast<char*>(rxBuf), sizeof(rxBuf), 0,
@@ -815,8 +821,7 @@ bool LanTransport::RewriteAdvertisedEndpoint(uint8_t* wire, size_t len, uint32_t
 
 int LanTransport::WireSend(const char* buf, int len, const sockaddr* to, int tolen) {
 #ifdef FERAXIA_COOP
-    if (!to || tolen < static_cast<int>(sizeof(sockaddr_in)) || to->sa_family != AF_INET ||
-        !feraxia::AllowsPeer(ntohl(reinterpret_cast<const sockaddr_in*>(to)->sin_addr.s_addr))) {
+    if (!to || tolen < static_cast<int>(sizeof(sockaddr_in)) || to->sa_family != AF_INET) {
         WSASetLastError(WSAEACCES);
         return SOCKET_ERROR;
     }
@@ -828,10 +833,20 @@ int LanTransport::WireSend(const char* buf, int len, const sockaddr* to, int tol
                    ? len : SOCKET_ERROR;
     }
 #endif
+#ifdef FERAXIA_COOP
+    if (!feraxia::AllowsPeer(ntohl(reinterpret_cast<const sockaddr_in*>(to)->sin_addr.s_addr))) {
+        WSASetLastError(WSAEACCES);
+        return SOCKET_ERROR;
+    }
+#endif
     return sendto(m_dataSocket, buf, len, 0, to, tolen);
 }
 
 void LanTransport::TunnelSink(void* ctx, uint32_t fromIp, uint16_t fromPort, uint16_t dstPort, const uint8_t* data, size_t len) {
+#if defined(FERAXIA_COOP) && REFIX_STEAM_LINK
+    // Only the tunnel may supply virtual addresses; both UDP reads require room peers.
+    if (!steamlink::IsVirtual(fromIp)) return;
+#endif
     auto* self = static_cast<LanTransport*>(ctx);
     if (dstPort != 0 && dstPort != self->m_localDataEndpoint.port && dstPort != self->m_discoveryPort) return;
     {
@@ -861,9 +876,6 @@ void LanTransport::DrainTunnelQueue() {
 }
 
 void LanTransport::ProcessInboundWirePacket(const uint8_t* buf, size_t len, const LanEndpoint& fromEp) {
-#ifdef FERAXIA_COOP
-    if (!feraxia::AllowsPeer(fromEp.ipv4)) return;
-#endif
     if (LanTraceEnabled() && len >= sizeof(WireHeader)) {
         const auto* th = reinterpret_cast<const WireHeader*>(buf);
         LanTrace("rx %u.%u.%u.%u:%u type=%u len=%zu magicOk=%d verOk=%d self=%d port=%u", (fromEp.ipv4>>24)&255,(fromEp.ipv4>>16)&255,(fromEp.ipv4>>8)&255,fromEp.ipv4&255, fromEp.port, (unsigned)th->msgType, len, th->magic==REFIX_WIRE_MAGIC, th->version==REFIX_WIRE_VERSION, GetLocalPeerId().IsValid() && th->GetSenderPeerId()==GetLocalPeerId(), m_discoveryPort);
@@ -1717,6 +1729,9 @@ bool LanTransport::BroadcastDiscoveryPacket(MsgType type, const void* data, size
         std::memcpy(buffer.data() + sizeof(WireHeader), data, len);
     }
 
+#if REFIX_STEAM_LINK
+    steamlink::Broadcast(m_localDataEndpoint.port, 0, buffer.data(), buffer.size());
+#endif
 #ifdef FERAXIA_COOP
     const auto targets = feraxia::ReadTargets();
     std::lock_guard<std::mutex> outLock(m_outputMutex);
@@ -1814,9 +1829,6 @@ bool LanTransport::BroadcastDiscoveryPacket(MsgType type, const void* data, size
         }
     };
 
-#if REFIX_STEAM_LINK
-    steamlink::Broadcast(m_localDataEndpoint.port, 0, buffer.data(), buffer.size());
-#endif
     if (targetPort != 0) {
         sendToPort(targetPort);
     } else {

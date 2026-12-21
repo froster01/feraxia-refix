@@ -73,13 +73,15 @@ def expected_units(script):
         if line.startswith('set "'):
             key, value = line[5:-1].split("=", 1)
             values[key] = re.sub(r"!(\w+)!", lambda m: values[m[1]], value)
-    (command,) = [line for line in script.splitlines() if line.startswith("cl ")]
+    command, helper = [line for line in script.splitlines() if line.startswith("cl ")]
     command = re.sub(r"!(\w+)!", lambda m: values[m[1]], command)
-    required = {"/DREFIX_LAN_EDITION=1", "/DREFIX_STEAM_LINK=0", "/DFERAXIA_COOP=1"}
+    required = {"/DREFIX_LAN_EDITION=1", "/DREFIX_STEAM_LINK=1", "/DFERAXIA_COOP=1"}
     if not required.issubset(command.split()):
         raise ValueError("Wrong LAN build flags")
     units = set()
-    for token in command.split():
+    if "src/steam_link/steam_host.cpp" not in helper.replace("\\", "/").split():
+        raise ValueError("Missing Steam Link host")
+    for token in command.split() + helper.split():
         if token.endswith((".cpp", ".c")):
             paths = list(ROOT.glob(token)) if "*" in token else [ROOT / token]
             if not paths:
@@ -98,6 +100,7 @@ def audit(arch, tracked):
         raise ValueError("Unexpected compiler report directory")
     deps = out / record["dependencies"]
     verify(out / dll, record["dll"])
+    verify(out / ("refix_steamhost64.exe" if arch == "x64" else "refix_steamhost.exe"), record["steamhost"])
     verify(out / "WebView2LoaderStatic.lib", record["loader"])
     units = expected_units((out / "compile.cmd").read_text(encoding="utf8"))
     sources = set()
@@ -128,6 +131,7 @@ def audit(arch, tracked):
         names.add(name)
     return {
         "dllSha256": record["dll"],
+        "steamhostSha256": record["steamhost"],
         "loaderSha256": record["loader"],
         "translationUnits": len(sources),
         "inputs": sorted(names),

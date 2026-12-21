@@ -125,9 +125,6 @@ static uint32_t InitInviteId() {
 uint32_t g_nextInviteId = InitInviteId();
 
 void SendTo(SOCKET s, uint32_t ip, uint16_t port, const std::vector<uint8_t>& data) {
-#ifdef FERAXIA_COOP
-    if (!feraxia::AllowsPeer(ip)) return;
-#endif
     sockaddr_in to{};
     to.sin_family = AF_INET;
     to.sin_addr.s_addr = htonl(ip);
@@ -137,6 +134,9 @@ void SendTo(SOCKET s, uint32_t ip, uint16_t port, const std::vector<uint8_t>& da
         steamlink::Send(ip, g_ucastPort, port, data.data(), data.size());
         return;
     }
+#endif
+#ifdef FERAXIA_COOP
+    if (!feraxia::AllowsPeer(ip)) return;
 #endif
     sendto(s, (const char*)data.data(), (int)data.size(), 0, (const sockaddr*)&to, sizeof(to));
 }
@@ -458,9 +458,6 @@ void OnInviteAck(Reader& r) {
 }
 
 void Handle(const uint8_t* buf, size_t n, uint32_t ip) {
-#ifdef FERAXIA_COOP
-    if (!feraxia::AllowsPeer(ip)) return;
-#endif
     if (n < 6) return;
     Reader r(buf, n);
     if (r.U32() != kMagic || r.U8() != kVersion) return;
@@ -479,7 +476,12 @@ void Receive(SOCKET s) {
     sockaddr_in from{};
     int fromLen = sizeof(from);
     const int n = recvfrom(s, (char*)buf, sizeof(buf), 0, (sockaddr*)&from, &fromLen);
-    if (n > 0) Handle(buf, (size_t)n, ntohl(from.sin_addr.s_addr));
+    if (n <= 0) return;
+    const auto ip = ntohl(from.sin_addr.s_addr);
+#ifdef FERAXIA_COOP
+    if (!feraxia::AllowsPeer(ip)) return;
+#endif
+    Handle(buf, (size_t)n, ip);
 }
 
 #if REFIX_STEAM_LINK
@@ -488,6 +490,9 @@ std::mutex g_tunnelMu;
 std::vector<std::pair<uint32_t, std::vector<uint8_t>>> g_tunnelIn;
 
 void TunnelSink(void*, uint32_t fromIp, uint16_t, uint16_t dstPort, const uint8_t* data, size_t len) {
+#ifdef FERAXIA_COOP
+    if (!steamlink::IsVirtual(fromIp)) return;
+#endif
     if (dstPort != kPresencePort && dstPort != g_ucastPort) return;
     std::lock_guard<std::mutex> lock(g_tunnelMu);
     if (g_tunnelIn.size() < 1024) g_tunnelIn.emplace_back(fromIp, std::vector<uint8_t>(data, data + len));

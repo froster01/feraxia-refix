@@ -21,7 +21,8 @@ int main() {
     assert(!feraxia::AllowsPeer(0x64400002u));
     assert(feraxia::AllowsPeer(0x64400003u));
 
-    for (auto bad : {"100.63.255.255", "10.77.0.2", "100.128.0.0", "255.255.255.255", "127.0.0.1", "junk"}) {
+    // Virtual peers are valid only on the Steam tunnel, never in a room's UDP list.
+    for (auto bad : {"100.63.255.255", "10.77.0.2", "100.128.0.0", "198.18.0.2", "255.255.255.255", "127.0.0.1", "junk"}) {
         WriteTargets(std::string("100.64.0.2\n") + bad);
         assert(feraxia::ReadTargets().empty());
     }
