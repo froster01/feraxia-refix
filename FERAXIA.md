@@ -36,12 +36,13 @@ The restricted LAN transport filters incoming datagrams and outgoing unicast, in
 
 Launch with an account-specific absolute directory in REFIX_APPDATA_OVERRIDE below MAX_PATH and REFIX_DISABLE_LEGACY_FALLBACKS=1. The overlay appends a Feraxia Co-op directory, skips old ReFix profile migration and disables automatic profile sync destinations. Explicit file import and export are separate. Do not infer save compatibility from path selection.
 
-## Distribution hold
+## Distribution
 
-- Retain [GPL license](LICENSE), attribution, modification dates and matching buildable source, including build instructions and dependencies.
-- Review [upstream notices](THIRD_PARTY_NOTICES.md) covering Valve and Epic headers, protobuf sources and WebView2 before any redistribution. Verify permission or replace or exclude affected material.
-- Exclude BLU assets and third-party packs. Review [asset restrictions](ASSETS_NOTICE.md), [trademarks](TRADEMARKS.md) and [mod policy](MODS_POLICY.md). Main overlay hints use Feraxia Co-op. Additional upstream screens and assets still require review.
-- Do not ship upstream installers, online helpers or mods. Review auxiliary network paths, including Photon, game-specific relays, cloud account UI and legacy UDP. Test traffic on every adapter before game admission.
+Since 2026-12-21 the Feraxia desktop installer bundles `steam_api.dll`, `steam_api64.dll` and `EOSSDK-Win64-Shipping.dll` built from this repository, and this repository is public as their corresponding source. The installer's `resources/refix/ATTRIBUTION.txt` names the exact commit and the SHA-256 of each DLL.
+
+- Keep the [GPL license](LICENSE), attribution, modification dates and matching buildable source, including build instructions and dependencies, for every shipped build.
+- Open review items: [upstream notices](THIRD_PARTY_NOTICES.md) for the Valve and Epic headers, protobuf sources and WebView2; [asset restrictions](ASSETS_NOTICE.md) for BLU assets; [trademarks](TRADEMARKS.md) and [mod policy](MODS_POLICY.md). Replace or clear affected material when it is resolved.
+- Do not ship upstream installers, online helpers or mods. Review auxiliary network paths, including Photon, game-specific relays, cloud account UI and legacy UDP.
 - Validate licensed games separately for overlay, controllers, save protection, achievements, crossplay and game-specific permission. DLL compilation does not satisfy these checks.
 
 ## 2026-12-20 native verification
@@ -97,7 +98,7 @@ temporary local progress without the configured account or peer list.
 The shell headers are adapted from froster01/feraxia-gbe revision 009309f6bd46 on 2026-12-20.
 The LAN builds use the Headscale address range and the desktop's expiring list.
 Build the matching x64 EOS v3 target with python tools/build_feraxia_eos.py from a VS x64 prompt.
-The older audit above predates these changes. Do not distribute the new outputs.
+The older audit above predates these changes.
 
 Run python tools/feraxia_migration.py APPID GAME_DIRECTORY for read-only inspection.
 The verified_games.json map starts empty. After two-PC validation, each approved AppID

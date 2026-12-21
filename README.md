@@ -1,6 +1,6 @@
 # Feraxia Co-op
 
-This private development fork is based on ReFix v2.7.6. See [Feraxia build and test instructions](FERAXIA.md) before use. Only the two restricted LAN targets are in scope. No game, deployment script or binary is approved for distribution. Use only licensed titles with permission for modifications. Preserve game authorization and anti-cheat requirements.
+This fork of ReFix v2.7.6 is the source for the Co-op DLLs bundled with the Feraxia desktop app: the x86 and x64 LAN Steam API targets and the x64 EOS target. See [Feraxia build and test instructions](FERAXIA.md). The Feraxia installer records the exact commit and SHA-256 of each bundled DLL in `resources/refix/ATTRIBUTION.txt`. Use only licensed titles with permission for modifications. Preserve game authorization and anti-cheat requirements.
 
 ## Upstream documentation
 
