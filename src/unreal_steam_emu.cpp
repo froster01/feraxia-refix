@@ -2171,6 +2171,8 @@ namespace UnrealSteamEmu {
         std::queue<SteamNetworkingMessage_t*> incomingMessages;
         HSteamNetPollGroup pollGroup;
         bool isInitiator{ false };
+        // CreateSocketPair: the other end of an in-process connection (0 for network connections).
+        HSteamNetConnection loopbackPeer{ 0 };
 
         // Connecting outbound queue (max 128 msgs, 256 KB)
         std::vector<ConnectingQueuedMsg> connectingQueue;
@@ -7080,10 +7082,26 @@ namespace UnrealSteamEmu {
             resp.m_ulFileSize = 1024;
             return PostCallResult(FileDetailsResult_t::k_iCallback, &resp, sizeof(resp));
         }
+        // Steam returns only the launch command (for example "+connect_lobby <id>"), never the
+        // process command line. Games such as Cat Mail Co. parse a non-empty value as a lobby ID.
         virtual int GetLaunchCommandLine(char *pszCommandLine, int cubCommandLine) override {
-            const char* cmd = GetCommandLineA();
-            if (pszCommandLine && cubCommandLine > 0 && cmd) {
-                strcpy_s(pszCommandLine, cubCommandLine, cmd);
+            std::string launch;
+            if (const char* cmd = GetCommandLineA()) {
+                static const char kKey[] = "+connect_lobby";
+                const char* p = strstr(cmd, kKey);
+                if (p && (p == cmd || p[-1] == ' ' || p[-1] == '\t' || p[-1] == '"')) {
+                    const char* q = p + sizeof(kKey) - 1;
+                    if (*q == ' ' || *q == '\t') {
+                        while (*q == ' ' || *q == '\t') ++q;
+                        const char* digits = q;
+                        while (*q >= '0' && *q <= '9') ++q;
+                        if (q > digits && q - digits <= 20 && (*q == '\0' || *q == ' ' || *q == '\t' || *q == '"'))
+                            launch = std::string(kKey) + " " + std::string(digits, q);
+                    }
+                }
+            }
+            if (pszCommandLine && cubCommandLine > 0) {
+                strcpy_s(pszCommandLine, cubCommandLine, launch.size() < (size_t)cubCommandLine ? launch.c_str() : "");
                 return (int)strlen(pszCommandLine);
             }
             return 0;
@@ -7487,6 +7505,8 @@ namespace UnrealSteamEmu {
             CSteamID remoteID;
             RfxsDisconnect disc = {};
             bool sendDisc = false;
+            ConnectionSnapshot peerSnap = {};
+            bool notifyPeer = false;
 
             {
                 std::lock_guard<std::mutex> lock(g_socketsMutex);
@@ -7505,7 +7525,22 @@ namespace UnrealSteamEmu {
                 snap.endReason = nReason;
                 if (pszDebug) strncpy_s(snap.debugMsg, sizeof(snap.debugMsg), pszDebug, _TRUNCATE);
 
-                if (it->second.state == k_ESteamNetworkingConnectionState_Connected ||
+                if (it->second.loopbackPeer != 0) {
+                    auto peer = g_connections.find(it->second.loopbackPeer);
+                    if (peer != g_connections.end() && peer->second.state == k_ESteamNetworkingConnectionState_Connected) {
+                        peerSnap.handle = peer->first;
+                        peerSnap.remoteSteamID = peer->second.remoteSteamID;
+                        peerSnap.userData = peer->second.userData;
+                        strncpy_s(peerSnap.name, sizeof(peerSnap.name), peer->second.name, _TRUNCATE);
+                        peerSnap.oldState = peer->second.state;
+                        peerSnap.newState = k_ESteamNetworkingConnectionState_ClosedByPeer;
+                        peerSnap.endReason = nReason;
+                        if (pszDebug) strncpy_s(peerSnap.debugMsg, sizeof(peerSnap.debugMsg), pszDebug, _TRUNCATE);
+                        peer->second.state = k_ESteamNetworkingConnectionState_ClosedByPeer;
+                        peer->second.substate = ReFixConnSubstate::Closed;
+                        notifyPeer = true;
+                    }
+                } else if (it->second.state == k_ESteamNetworkingConnectionState_Connected ||
                     it->second.state == k_ESteamNetworkingConnectionState_Connecting) {
                     disc.magic = k_nRfxsMagic;
                     disc.type = 0x05;
@@ -7544,6 +7579,9 @@ namespace UnrealSteamEmu {
             }
             if (doEnqueue) {
                 EnqueueSocketCallbackFromSnapshot(snap);
+            }
+            if (notifyPeer) {
+                EnqueueSocketCallbackFromSnapshot(peerSnap);
             }
             return true;
         }
@@ -7641,6 +7679,28 @@ namespace UnrealSteamEmu {
 
                 if (it->second.state != k_ESteamNetworkingConnectionState_Connected) {
                     return k_EResultNoConnection;
+                }
+
+                if (it->second.loopbackPeer != 0) {
+                    auto peer = g_connections.find(it->second.loopbackPeer);
+                    if (peer == g_connections.end() || peer->second.state != k_ESteamNetworkingConnectionState_Connected) {
+                        return k_EResultNoConnection;
+                    }
+                    SteamNetworkingMessage_t* msg = AllocateReFixMessage(cbData);
+                    if (!msg) return k_EResultLimitExceeded;
+                    if (cbData > 0) memcpy(msg->m_pData, pData, cbData);
+                    msgNumber = ++(it->second.messageCountOut);
+                    msg->m_conn = peer->first;
+                    msg->m_identityPeer.SetSteamID64(peer->second.remoteSteamID.ConvertToUint64());
+                    msg->m_nConnUserData = peer->second.userData;
+                    msg->m_usecTimeReceived = (SteamNetworkingMicroseconds)std::chrono::duration_cast<std::chrono::microseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch()).count();
+                    msg->m_nMessageNumber = msgNumber;
+                    msg->m_nFlags = (nSendFlags & k_nSteamNetworkingSend_Reliable) ? k_nSteamNetworkingSend_Reliable : 0;
+                    msg->m_idxLane = idxLane;
+                    peer->second.incomingMessages.push(msg);
+                    if (pOutMessageNumber) *pOutMessageNumber = msgNumber;
+                    return k_EResultOK;
                 }
 
                 remoteID = it->second.remoteSteamID;
@@ -7819,9 +7879,57 @@ namespace UnrealSteamEmu {
         }
 
         // 20. CreateSocketPair
+        // Steam returns two already-connected ends; data sent on one is received on the other.
+        // Hosts in games such as Cat Mail Co. talk to their own server this way.
         virtual bool CreateSocketPair(HSteamNetConnection *pOutConnection1, HSteamNetConnection *pOutConnection2, bool bUseNetworkLoopback, const SteamNetworkingIdentity *pIdentity1, const SteamNetworkingIdentity *pIdentity2) override {
-            if (pOutConnection1) *pOutConnection1 = 1;
-            if (pOutConnection2) *pOutConnection2 = 2;
+            if (!pOutConnection1 || !pOutConnection2) return false;
+            auto identityOf = [](const SteamNetworkingIdentity* id) {
+                uint64_t sid = id ? id->GetSteamID64() : 0;
+                return CSteamID(sid != 0 ? sid : g_localSteamID);
+            };
+            std::lock_guard<std::mutex> lock(g_socketsMutex);
+            auto freeHandle = [] {
+                while (g_nextConnectionHandle == 0 || g_connections.count(g_nextConnectionHandle)) ++g_nextConnectionHandle;
+                return g_nextConnectionHandle++;
+            };
+            const HSteamNetConnection h1 = freeHandle();
+            const HSteamNetConnection h2 = freeHandle();
+            const auto now = std::chrono::steady_clock::now();
+            auto make = [&](HSteamNetConnection self, HSteamNetConnection peer, CSteamID remote) {
+                ReFixConnection conn;
+                conn.handle = self;
+                conn.m_hListenSocket = k_HSteamListenSocket_Invalid;
+                // Unique, never-registered session values so no network packet can match a loopback end.
+                conn.sessionId = GenerateUniqueSessionId();
+                conn.connectionNonce = GenerateUniqueSessionId();
+                conn.clientNonce = conn.connectionNonce;
+                conn.hostNonce = GenerateUniqueSessionId();
+                conn.virtualPort = 0;
+                conn.remoteSteamID = remote;
+                conn.state = k_ESteamNetworkingConnectionState_Connected;
+                conn.substate = ReFixConnSubstate::Connected;
+                conn.userData = -1;
+                memset(conn.name, 0, sizeof(conn.name));
+                conn.messageCountOut = 0;
+                conn.pollGroup = 0;
+                conn.isInitiator = (self == h1);
+                conn.loopbackPeer = peer;
+                conn.connectingQueueBytes = 0;
+                conn.connectionStartTime = now;
+                conn.lastHandshakeSendTime = now;
+                conn.handshakeRetries = 0;
+                conn.nextReliableSequenceOut = 1;
+                conn.highestReliableAckReceived = 0;
+                conn.nextReliableSequenceExpected = 1;
+                conn.pingMs = 0;
+                g_connections[self] = std::move(conn);
+            };
+            // Each end's remote identity is the other end's identity.
+            make(h1, h2, identityOf(pIdentity2));
+            make(h2, h1, identityOf(pIdentity1));
+            *pOutConnection1 = h1;
+            *pOutConnection2 = h2;
+            ReFixLog("[Sockets] CreateSocketPair -> %u <-> %u (networkLoopback=%d)", h1, h2, (int)bUseNetworkLoopback);
             return true;
         }
 
